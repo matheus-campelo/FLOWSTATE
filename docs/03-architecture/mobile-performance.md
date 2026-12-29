@@ -4,7 +4,7 @@ Aparelho de referência: **Galaxy A54** (médio Android) e **iPhone 12**. Medido
 
 | Métrica | Teto |
 |---|---|
-| FPS | 60 estáveis (p95 frame ≤16,7 ms); preset baixo: 30 estáveis sem quebrar feel |
+| FPS | 60 estáveis em corrida em todos os níveis (p95 de até 16,7 ms) |
 | Draw calls | ≤150 (contorno incluído) |
 | Triângulos visíveis | ≤600 mil |
 | Texturas residentes | ≤256 MB (KTX2) |
@@ -15,6 +15,22 @@ Aparelho de referência: **Galaxy A54** (médio Android) e **iPhone 12**. Medido
 | Crash-free | ≥99,5% |
 
 Regras: presets baixo/médio/alto desde o M0 (resolução dinâmica, sombras, partículas e pós escalam; jogabilidade e leitura não); zero alocação por frame nos caminhos quentes (pooling); feature nova declara no PR o que degrada nos presets; teste em aparelho médio real é pré-condição de merge de gameplay — emulador/desktop não provam feel. Orçamento por asset: [asset-budget.md](../02-art-and-audio/asset-budget.md).
+
+## Configuração do renderizador do M0
+
+Fonte de 29/12/2026 em [race-pipeline.ts](../../game/src/render/race-pipeline.ts) e [quality-presets.ts](../../game/src/render/quality-presets.ts). O limite de pixels vale para o buffer 3D. O HUD conserva a resolução do navegador. A escala incide sobre o DPR limitado a 2. Prevalece o menor valor entre a escala e o limite de área.
+
+| Nível | Escala | Pixels por quadro | Sombra PCF | Composição |
+| --- | ---: | ---: | ---: | --- |
+| Ultra | 100% | 2.073.600 | 1536² | HDR e brilho |
+| Alta | 100% | 1.440.000 | 1024² | HDR e brilho |
+| Média | 88% | 960.000 | 768² | Direta |
+| Baixa | 80% | 640.000 | 512² | Direta |
+| Mínima | 75% | 400.000 | Contato | Direta |
+
+A qualidade automática começa em Alta. No Voo da Arara, os ajustes permitem fixar Alta, Média ou Baixa. O controlador ainda dispõe dos dois extremos. Ao trocar o nível, o monitor descarta os tempos do nível anterior. Em Baixa e Mínima, o bairro simplifica as fachadas antes, aproxima o corte de distância e desliga a torcida.
+
+O caminho HDR usa MSAA 4× ou 2× conforme o suporte a RGBA16F, com SMAA como alternativa. O caminho direto solicita antialiasing do navegador. Sem suporte a alvos de cor flutuantes, o preenchimento hemisférico assume a luz indireta. O contador de chamadas inclui sombra, cena e composição. Os relatórios de [QA do protótipo](../04-production/m0-voo-da-arara.md) distinguem os orçamentos verificados no navegador dos testes térmicos pendentes em aparelho.
 
 ## Orçamento térmico e entrega — relatório Gemini 29/12/2026
 

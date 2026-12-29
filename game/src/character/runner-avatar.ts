@@ -1,3 +1,4 @@
+import { SurfaceMaps, contactShadow, finishGeometry, Finish } from '../render/surface-maps';
 import * as THREE from 'three';
 
 import type { RunnerSnapshot } from '../core/contracts';
@@ -7,11 +8,7 @@ import {
   createOutlineMaterial,
   type OutlineShaderMaterial,
 } from '../render/outline-pass';
-import {
-  createToonMaterial,
-  URBAN_PALETTE,
-  type ToonShaderMaterial,
-} from '../render/toon-material';
+import { URBAN_PALETTE } from '../render/toon-material';
 
 const STEPPED_FRAME_INTERVAL_SEC = 1 / 15;
 
@@ -53,16 +50,16 @@ export class RunnerAvatar {
   private readonly dizzyStarsGroup: THREE.Group;
   private readonly limbs: LimbPair;
 
-  private readonly toonMaterials: ToonShaderMaterial[] = [];
+  private readonly surfaces: THREE.MeshStandardMaterial[] = [];
   private readonly outlineMaterial: OutlineShaderMaterial;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly outlineMeshes: THREE.Mesh[] = [];
 
-  private readonly headphoneGlowMat: ToonShaderMaterial;
-  private readonly beatBarMat: ToonShaderMaterial;
+  private readonly headphoneGlowMat: THREE.MeshStandardMaterial;
+  private readonly beatBarMat: THREE.MeshStandardMaterial;
   private readonly shadowMat: THREE.MeshBasicMaterial;
-  private readonly jacketMat: ToonShaderMaterial;
-  private readonly starMat: ToonShaderMaterial;
+  private readonly jacketMat: THREE.MeshStandardMaterial;
+  private readonly starMat: THREE.MeshStandardMaterial;
 
   private steppedEnabled: boolean;
   private lastSnapshotStepped: boolean;
@@ -90,7 +87,11 @@ export class RunnerAvatar {
   private readonly starColorA = new THREE.Color(URBAN_PALETTE.coinYellow);
   private readonly starColorB = new THREE.Color(URBAN_PALETTE.accentMagenta);
 
-  constructor(options: RunnerAvatarOptions = {}) {
+  private readonly maps: SurfaceMaps;
+  private readonly ownsMaps: boolean;
+  constructor(options: RunnerAvatarOptions = {}, maps?: SurfaceMaps) {
+    this.ownsMaps = !maps;
+    this.maps = maps ?? new SurfaceMaps();
     this.steppedEnabled = options.steppedAnimation ?? true;
     this.lastSnapshotStepped = this.steppedEnabled;
 
@@ -101,12 +102,7 @@ export class RunnerAvatar {
     const shadowGeo = new THREE.CircleGeometry(0.62, 14);
     shadowGeo.rotateX(-Math.PI / 2);
     this.geometries.push(shadowGeo);
-    this.shadowMat = new THREE.MeshBasicMaterial({
-      color: URBAN_PALETTE.shadowBlob,
-      transparent: true,
-      opacity: 0.48,
-      depthWrite: false,
-    });
+    this.shadowMat = contactShadow();
     this.shadowBlob = new THREE.Mesh(shadowGeo, this.shadowMat);
     this.shadowBlob.name = 'char_runner_shadow_blob';
     this.shadowBlob.position.y = 0.035;
@@ -123,93 +119,53 @@ export class RunnerAvatar {
       maxDistanceMeters: 70,
     });
 
-    this.jacketMat = this.trackToon({
+    this.jacketMat = this.surface({
       color: URBAN_PALETTE.heroJacket,
-      bands: 2,
-      rimColor: 0xffd29d,
-      rimStrength: 0.58,
-      rimPower: 2.3,
     });
-    const jacketTrimMat = this.trackToon({
+    const jacketTrimMat = this.surface({
       color: URBAN_PALETTE.heroJacketTrim,
-      bands: 2,
-      rimColor: 0xffffff,
-      rimStrength: 0.5,
-      emissiveColor: URBAN_PALETTE.electricCyan,
-      emissiveStrength: 0.14,
+      emissive: URBAN_PALETTE.electricCyan,
+      emissiveIntensity: 0.14,
     });
-    const pantsMat = this.trackToon({
+    const pantsMat = this.surface({
       color: URBAN_PALETTE.heroPants,
-      bands: 2,
-      rimColor: 0x7ae7ff,
-      rimStrength: 0.42,
     });
-    const skinMat = this.trackToon({
+    const skinMat = this.surface({
       color: URBAN_PALETTE.heroSkin,
-      shadowColor: 0x9b5a7c,
-      bands: 2,
-      rimColor: 0xfff0dd,
-      rimStrength: 0.32,
     });
-    const hairMat = this.trackToon({
+    const hairMat = this.surface({
       color: URBAN_PALETTE.heroHair,
-      shadowColor: 0x1e1852,
-      bands: 2,
-      rimColor: 0x5ae8ff,
-      rimStrength: 0.85,
-      rimPower: 1.85,
     });
-    const hairHighlightMat = this.trackToon({
+    const hairHighlightMat = this.surface({
       color: URBAN_PALETTE.heroHairHighlight,
-      bands: 2,
-      rimColor: 0xffb3df,
-      rimStrength: 0.55,
     });
-    const sneakerMat = this.trackToon({
+    const sneakerMat = this.surface({
       color: URBAN_PALETTE.heroSneaker,
-      bands: 2,
-      rimColor: 0xffffff,
-      rimStrength: 0.35,
     });
-    const sneakerSoleMat = this.trackToon({
+    const sneakerSoleMat = this.surface({
       color: URBAN_PALETTE.heroSneakerSole,
-      bands: 2,
-      rimColor: 0xffd0aa,
-      rimStrength: 0.35,
     });
-    const headphoneFrameMat = this.trackToon({
+    const headphoneFrameMat = this.surface({
       color: URBAN_PALETTE.heroHeadphoneFrame,
-      bands: 2,
-      rimColor: 0x7ae7ff,
-      rimStrength: 0.5,
     });
-    this.headphoneGlowMat = this.trackToon({
+    this.headphoneGlowMat = this.surface({
       color: URBAN_PALETTE.heroHeadphoneGlow,
-      bands: 2,
-      rimColor: 0xffffff,
-      rimStrength: 0.6,
-      emissiveColor: URBAN_PALETTE.heroHeadphoneGlow,
-      emissiveStrength: 0.45,
+      emissive: URBAN_PALETTE.heroHeadphoneGlow,
+      emissiveIntensity: 0.45,
     });
-    const packMat = this.trackToon({
+    const packMat = this.surface({
       color: URBAN_PALETTE.heroBackpack,
-      bands: 2,
-      rimColor: 0xaafff0,
-      rimStrength: 0.5,
     });
-    this.beatBarMat = this.trackToon({
+    this.beatBarMat = this.surface({
       color: URBAN_PALETTE.coinYellow,
-      bands: 2,
-      emissiveColor: URBAN_PALETTE.coinYellow,
-      emissiveStrength: 0.55,
-      rimStrength: 0.4,
+      emissive: URBAN_PALETTE.coinYellow,
+      emissiveIntensity: 0.55,
     });
-    this.starMat = this.trackToon({
+    this.starMat = this.surface({
       color: URBAN_PALETTE.coinYellow,
-      bands: 2,
-      emissiveColor: URBAN_PALETTE.coinYellow,
-      emissiveStrength: 0.7,
-      fogEnabled: false,
+      emissive: URBAN_PALETTE.coinYellow,
+      emissiveIntensity: 0.7,
+      fog: false,
     });
 
     // Quadril/pelvis (pivô em y = 0.90m para sola apoiada rente ao chão em y = 0).
@@ -243,7 +199,12 @@ export class RunnerAvatar {
 
     // Jaqueta bomber cropped com barra sobreposta ao cinto (local [0.01, 0.50] = pelve [0.07, 0.56]).
     const jacketGeo = this.prepGeo(new THREE.BoxGeometry(0.47, 0.49, 0.3));
-    const jacketMesh = this.addOutlinedPart(jacketGeo, this.jacketMat, this.torsoPivot, 'char_jacket');
+    const jacketMesh = this.addOutlinedPart(
+      jacketGeo,
+      this.jacketMat,
+      this.torsoPivot,
+      'char_jacket',
+    );
     jacketMesh.position.y = 0.255;
 
     // Barra chunky da jaqueta vedando a junção jaqueta-cinto.
@@ -255,7 +216,12 @@ export class RunnerAvatar {
 
     // Gola alta ciano elíptica (raio Z < metade da profundidade da jaqueta -> zero z-clipping!).
     const collarGeo = this.prepGeo(new THREE.CylinderGeometry(0.145, 0.165, 0.12, 10));
-    const collarMesh = this.addOutlinedPart(collarGeo, jacketTrimMat, this.torsoPivot, 'char_collar');
+    const collarMesh = this.addOutlinedPart(
+      collarGeo,
+      jacketTrimMat,
+      this.torsoPivot,
+      'char_collar',
+    );
     collarMesh.position.y = 0.535;
     collarMesh.scale.set(1, 1, 0.8);
 
@@ -297,7 +263,12 @@ export class RunnerAvatar {
 
     // Arco dos fones over-ear (icônico Hi-Fi Rush) contornando a calota de cabelo.
     const bandGeo = this.prepGeo(new THREE.TorusGeometry(0.222, 0.032, 7, 16, Math.PI));
-    const bandMesh = this.addOutlinedPart(bandGeo, headphoneFrameMat, this.headPivot, 'char_hp_band');
+    const bandMesh = this.addOutlinedPart(
+      bandGeo,
+      headphoneFrameMat,
+      this.headPivot,
+      'char_hp_band',
+    );
     bandMesh.position.set(0, 0.225, 0);
     bandMesh.scale.set(1, 1.1, 1);
 
@@ -313,7 +284,12 @@ export class RunnerAvatar {
     leftGlow.position.set(-0.276, 0.21, 0);
     this.headPivot.add(leftGlow);
 
-    const rightCup = this.addOutlinedPart(cupGeo, headphoneFrameMat, this.headPivot, 'char_hp_right');
+    const rightCup = this.addOutlinedPart(
+      cupGeo,
+      headphoneFrameMat,
+      this.headPivot,
+      'char_hp_right',
+    );
     rightCup.position.set(0.228, 0.21, 0);
     const rightGlow = new THREE.Mesh(glowRingGeo, this.headphoneGlowMat);
     rightGlow.position.set(0.276, 0.21, 0);
@@ -401,7 +377,12 @@ export class RunnerAvatar {
     const starGeo = this.prepGeo(new THREE.OctahedronGeometry(0.085, 0));
     for (let i = 0; i < 3; i += 1) {
       const angle = (i / 3) * Math.PI * 2;
-      const star = this.addOutlinedPart(starGeo, this.starMat, this.dizzyStarsGroup, `char_star_${i}`);
+      const star = this.addOutlinedPart(
+        starGeo,
+        this.starMat,
+        this.dizzyStarsGroup,
+        `char_star_${i}`,
+      );
       star.position.set(Math.cos(angle) * 0.34, 0, Math.sin(angle) * 0.34);
       star.scale.set(1.2, 0.45, 1.2);
     }
@@ -418,7 +399,12 @@ export class RunnerAvatar {
     leftShoulder.position.set(-0.235, 0.415, 0);
     this.torsoPivot.add(leftShoulder);
     this.addOutlinedPart(shoulderJointGeo, this.jacketMat, leftShoulder, 'char_shoulder_ball_l');
-    const lUpperArm = this.addOutlinedPart(upperArmGeo, this.jacketMat, leftShoulder, 'char_arm_ul');
+    const lUpperArm = this.addOutlinedPart(
+      upperArmGeo,
+      this.jacketMat,
+      leftShoulder,
+      'char_arm_ul',
+    );
     lUpperArm.position.y = -0.14;
     const leftElbow = new THREE.Group();
     leftElbow.position.y = -0.265;
@@ -436,7 +422,12 @@ export class RunnerAvatar {
     rightShoulder.position.set(0.235, 0.415, 0);
     this.torsoPivot.add(rightShoulder);
     this.addOutlinedPart(shoulderJointGeo, this.jacketMat, rightShoulder, 'char_shoulder_ball_r');
-    const rUpperArm = this.addOutlinedPart(upperArmGeo, this.jacketMat, rightShoulder, 'char_arm_ur');
+    const rUpperArm = this.addOutlinedPart(
+      upperArmGeo,
+      this.jacketMat,
+      rightShoulder,
+      'char_arm_ur',
+    );
     rUpperArm.position.y = -0.14;
     const rightElbow = new THREE.Group();
     rightElbow.position.y = -0.265;
@@ -521,6 +512,13 @@ export class RunnerAvatar {
       rightElbow,
     };
 
+    this.root.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
+        const hard = o.material === headphoneFrameMat || o.material === this.headphoneGlowMat;
+        finishGeometry(o.geometry, hard ? Finish.Metal : Finish.Fabric);
+        o.receiveShadow = true;
+      }
+    });
     this.recountGeometryBudget();
   }
 
@@ -534,12 +532,11 @@ export class RunnerAvatar {
     return this.steppedEnabled;
   }
 
-  /** Aplica presets de contorno, halftone e sombra blob sem alocar. */
+  /** Aplica presets de contorno e oclusão de contato sem alocar. */
   applyQualitySettings(
     outlineEnabled: boolean,
     outlineMaxDistanceMeters: number,
     blobShadowEnabled: boolean,
-    halftoneEnabled: boolean,
   ): void {
     this.outlineMaterial.uniforms.uEnabled.value = outlineEnabled ? 1 : 0;
     this.outlineMaterial.uniforms.uMaxDistance.value = outlineMaxDistanceMeters;
@@ -550,13 +547,6 @@ export class RunnerAvatar {
       }
     }
     this.shadowBlob.visible = blobShadowEnabled;
-    const ht = halftoneEnabled ? 0.14 : 0;
-    for (let i = 0; i < this.toonMaterials.length; i += 1) {
-      const mat = this.toonMaterials[i];
-      if (mat) {
-        mat.uniforms.uHalftoneStrength.value = ht;
-      }
-    }
   }
 
   /** Atualiza posição a 60 fps, squash & stretch, pulso de fones e pose (stepped se ativo). */
@@ -623,8 +613,8 @@ export class RunnerAvatar {
 
     // Pulso dos fones over-ear e barra da mochila com a batida musical (`beatPhase`).
     const beatPulse = Math.pow(Math.max(0, 1 - snapshot.beatPhase * 2.2), 2);
-    this.headphoneGlowMat.uniforms.uEmissiveStrength.value = 0.35 + beatPulse * 0.95;
-    this.beatBarMat.uniforms.uEmissiveStrength.value = 0.4 + beatPulse * 1.1;
+    this.headphoneGlowMat.emissiveIntensity = 0.35 + beatPulse * 0.95;
+    this.beatBarMat.emissiveIntensity = 0.4 + beatPulse * 1.1;
 
     // Flash sutil de perigo durante janela de soft stumble.
     if (this.stumbleFlashTime > 0) {
@@ -632,10 +622,10 @@ export class RunnerAvatar {
     }
     if (snapshot.isStumbled && snapshot.locomotion !== 'dead') {
       const blink = Math.sin(this.poseTimeSec * 28) * 0.5 + 0.5;
-      this.jacketMat.uniforms.uEmissiveColor.value.setHex(URBAN_PALETTE.dangerRed);
-      this.jacketMat.uniforms.uEmissiveStrength.value = blink * 0.38;
+      this.jacketMat.emissive.setHex(URBAN_PALETTE.dangerRed);
+      this.jacketMat.emissiveIntensity = blink * 0.38;
     } else {
-      this.jacketMat.uniforms.uEmissiveStrength.value = 0;
+      this.jacketMat.emissiveIntensity = 0;
     }
 
     // 4. Física secundária do cabelo angular.
@@ -702,11 +692,13 @@ export class RunnerAvatar {
     for (let i = 0; i < this.geometries.length; i += 1) {
       this.geometries[i]?.dispose();
     }
-    for (let i = 0; i < this.toonMaterials.length; i += 1) {
-      this.toonMaterials[i]?.dispose();
+    for (let i = 0; i < this.surfaces.length; i += 1) {
+      this.surfaces[i]?.dispose();
     }
     this.outlineMaterial.dispose();
+    this.shadowMat.alphaMap?.dispose();
     this.shadowMat.dispose();
+    if (this.ownsMaps) this.maps.dispose();
   }
 
   private applyPose(snapshot: RunnerSnapshot): void {
@@ -805,7 +797,11 @@ export class RunnerAvatar {
         rightKnee.rotation.set(Math.max(0, swing) * 1.1 + 0.15, 0, 0);
 
         // Braço do lado da parede estendido para equilíbrio.
-        leftShoulder.rotation.set(sideSign < 0 ? -0.4 : -swing * 0.7, 0, sideSign < 0 ? -0.95 : -0.2);
+        leftShoulder.rotation.set(
+          sideSign < 0 ? -0.4 : -swing * 0.7,
+          0,
+          sideSign < 0 ? -0.95 : -0.2,
+        );
         leftElbow.rotation.set(-0.45, 0, 0);
         rightShoulder.rotation.set(sideSign > 0 ? -0.4 : swing * 0.7, 0, sideSign > 0 ? 0.95 : 0.2);
         rightElbow.rotation.set(-0.45, 0, 0);
@@ -840,7 +836,7 @@ export class RunnerAvatar {
 
         this.dizzyStarsGroup.visible = true;
         this.dizzyStarsGroup.rotation.y = this.poseTimeSec * 5.2;
-        this.starMat.uniforms.uBaseColor.value.copy(
+        this.starMat.color.copy(
           Math.floor(this.poseTimeSec * 4) % 2 === 0 ? this.starColorA : this.starColorB,
         );
 
@@ -858,9 +854,12 @@ export class RunnerAvatar {
     }
   }
 
-  private trackToon(options: Parameters<typeof createToonMaterial>[0]): ToonShaderMaterial {
-    const mat = createToonMaterial(options);
-    this.toonMaterials.push(mat);
+  private surface(options: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+    const mat = this.maps.apply(
+      new THREE.MeshStandardMaterial(options.map ? { ...options, color: 0xf5f4f2 } : options),
+      0.13,
+    );
+    this.surfaces.push(mat);
     return mat;
   }
 
@@ -878,8 +877,10 @@ export class RunnerAvatar {
   ): THREE.Mesh {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    // Só as formas principais entram no mapa da luz. Os detalhes e
+    // contornos acompanham o corpo sem duplicar a silhueta.
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     const outline = attachOutlineChild(mesh, this.outlineMaterial);
     outline.name = `${name}_outline`;
     this.outlineMeshes.push(outline);

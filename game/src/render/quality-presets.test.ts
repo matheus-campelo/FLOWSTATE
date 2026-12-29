@@ -30,7 +30,7 @@ describe('quality-presets', () => {
     }
     expect(QUALITY_PRESETS.minimal.outlineEnabled).toBe(false);
     expect(getTargetFrameBudgetMs('high')).toBeCloseTo(16.7, 2);
-    expect(getTargetFrameBudgetMs('low')).toBeCloseTo(33.4, 2);
+    expect(getTargetFrameBudgetMs('low')).toBeCloseTo(16.7, 2);
   });
 
   it('debounces downgrades with cooldown and minimum samples to prevent instant cascade', () => {
@@ -65,13 +65,13 @@ describe('quality-presets', () => {
 
     // Once cooldown elapsed AND >=30 samples measured in medium, drop to low.
     expect(ctrl.update(25.0, 0.016, 30)).toBe('low');
-    expect(ctrl.currentPreset.targetFps).toBe(30);
+    expect(ctrl.currentPreset.targetFps).toBe(60);
 
-    // At 30 fps tier, 25 ms is under budget (33.4 ms) -> no downgrade.
-    expect(ctrl.update(25.0, 3.0, 60)).toBe('low');
+    // Low still targets 60 fps during gameplay.
+    expect(ctrl.update(16.6, 3.0, 60)).toBe('low');
 
-    // Above 33.4 ms after cooldown + samples -> minimal.
-    expect(ctrl.update(36.0, 0.016, 30)).toBe('minimal');
+    // Above 16.7 ms after cooldown + samples -> minimal.
+    expect(ctrl.update(25.0, 0.016, 30)).toBe('minimal');
 
     // Floor clamp at minimal.
     expect(ctrl.update(90.0, 5.0, 60)).toBe('minimal');

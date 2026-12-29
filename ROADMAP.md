@@ -4,7 +4,9 @@ Versão 0.2 — 29/12/2026 (pivot mobile). Marcos sequenciais, **um de cada vez*
 
 ## M0 — Protótipo parkour jogável no celular
 
-**Escopo:** zona parkour em caixa cinza com luz decente, rodando via Capacitor **em aparelho médio real** (engine decidida na ADR 0001; este marco é também o benchmark do critério de escape) (não só navegador): swipe/tap/hold, chunks infinitos, velocidade crescente, morte justa, presets de qualidade, orçamento de performance medido, CI + testes desde o primeiro commit.
+**Refatoração jogável em avaliação** · [Voo da Arara](docs/04-production/m0-voo-da-arara.md) abre com direção livre, uma cidade costeira e duelo opcional de 360 m contra uma rival local. [Assistir à corrida](docs/04-production/referencias/voo-da-arara.mp4). [Ver a proposta visual de cinco páginas](docs/04-production/referencias/FLOWSTATE-Voo-da-Arara.pdf). A decisão sobre a competição depende do teste com e sem rival.
+
+**Escopo:** zona de parkour nos telhados com duas rotas e versão de três faixas para comparação, rodando via Capacitor **em aparelho médio real** (engine decidida na ADR 0001; este marco é também o benchmark do critério de escape) (não só navegador): swipe/tap/hold, chunks infinitos, velocidade crescente, morte justa, presets de qualidade, orçamento de performance medido, CI + testes desde o primeiro commit.
 
 **Gate de feel:** 5 pessoas de fora jogam no celular sem tutorial. Passa se ≥3 entendem em 5s, morrem achando justo e pedem "de novo" — e o orçamento técnico fecha (60 fps p95, abertura ≤5s).
 **Matar/pivotar:** feel ou performance não fecham após 2 iterações de tuning → aciona o critério de troca de rota (Unity) de [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md) antes de gastar mais. Sem feel no M0, não há FLOWSTATE.

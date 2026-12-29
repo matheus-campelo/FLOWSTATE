@@ -4,7 +4,24 @@
 
 **Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥38%, D7 ≥12%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
 
-**Estado: Marco M0 em revisão de gate (29/12/2026).** Protótipo parkour jogável em Three.js + Capacitor pronto para avaliação humana (Gate M0 em aparelho físico Galaxy A54 / iPhone 12) com CI, preview HTTPS via GitHub Pages e build APK debug Android. Engine **decidida: Three.js + Capacitor** (critério do Matheus: melhor resultado 100% desenvolvido por IA; relatório Gemini recomendava Unity — argumentos e critério de escape registrados na ADR): [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md).
+## M0 jogável · Voo da Arara
+
+O protótipo abre nos telhados do Rio. Em **Duelo**, tente passar a rival local antes do arco de 360 m. Em **Livre**, faça a mesma rota sem oponente. A corrida continua nos dois modos, mesmo em segundo lugar.
+
+[Ver a corrida com a iluminação anterior](docs/04-production/referencias/voo-da-arara.mp4) · [Comparar as versões e consultar os testes](docs/04-production/m0-voo-da-arara.md) · [Decisões de implementação](docs/03-architecture/adr/0002-parkour-rotas-e-disputa.md)
+
+| No celular | No teclado | Ação |
+| --- | --- | --- |
+| Arrastar na horizontal | ← → ou A D | Escolher a trajetória e corrigir no ar |
+| Puxar para cima, inclusive durante o arraste | ↑, W ou espaço | Saltar ou se lançar do mural |
+| Puxar para baixo | ↓ ou S | Deslizar ou descer no ar |
+| Tocar em pausa | P ou Esc | Pausar, continuar ou pedir revanche |
+
+**Ajustes → Qualidade** oferece Automática, Alta, Média e Baixa. O [renderizador compartilhado](docs/03-architecture/adr/0003-iluminacao-pbr.md) combina materiais físicos, luz de ambiente e sombras móveis com o contorno dos atletas.
+
+Na primeira bifurcação, vá à esquerda e deslize sob o toldo, ou siga as setas da direita e pule da parede quando aparecer o bico da arara. **Revanche** mantém a semente. A versão de três faixas continua em Ajustes ou em `?classic=1`.
+
+O teste humano e o desempenho no Galaxy A54 e no iPhone 12 seguem em aberto. A primeira etapa jogável é o parkour. A troca para skate fica no M1 e as outras modalidades no M2, conforme o [roadmap](ROADMAP.md).
 
 ## Documentos principais
 - [Game Overview](docs/01-gdd/00-game-overview.md) — pitch, pilares, metas
@@ -33,13 +50,15 @@ flowstate/
 ```
 
 ## Como rodar
-Pré-requisitos: Node.js 22+, Capacitor CLI (incluso em `devDependencies`), Android Studio / Xcode para builds nativos.
+Use Git LFS e Node.js 22+. O Capacitor CLI acompanha as dependências de desenvolvimento. Builds nativos exigem Android Studio ou Xcode.
 ```bash
-npm --prefix game install
+git lfs pull
+npm --prefix game ci
 npm --prefix game run dev               # Vite (navegador, iterar rápido)
 npm --prefix game run test -- --run     # Vitest — suíte unitária
 npm --prefix game run test:solvability  # Simulador de solvabilidade (10.000 combinações)
 npm --prefix game run build             # Bundle web de produção (dist/)
+npm --prefix game run build:standalone  # HTML autocontido em game/qa-artifacts/
 npm --prefix game run cap:sync:android  # Sincroniza bundle com o projeto Android (Capacitor)
 ```
 

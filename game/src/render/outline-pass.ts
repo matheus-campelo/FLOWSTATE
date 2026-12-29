@@ -93,6 +93,7 @@ void main() {
   float fogFactor = smoothstep(uFogNear, uFogFar, vCamDist);
   vec3 color = mix(uOutlineColor, uFogColor, fogFactor);
   gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

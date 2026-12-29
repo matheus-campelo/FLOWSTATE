@@ -19,7 +19,7 @@ export const QUALITY_PRESETS: Readonly<Record<PerformanceTier, QualityPresetConf
   },
   high: {
     tier: 'high',
-    renderScale: 0.95,
+    renderScale: 1.0,
     outlineEnabled: true,
     outlineMaxDistanceMeters: 70,
     blobShadowEnabled: true,
@@ -44,7 +44,7 @@ export const QUALITY_PRESETS: Readonly<Record<PerformanceTier, QualityPresetConf
     outlineMaxDistanceMeters: 28,
     blobShadowEnabled: true,
     particleBudget: 16,
-    targetFps: 30,
+    targetFps: 60,
     halftoneEnabled: false,
   },
   minimal: {
@@ -54,7 +54,7 @@ export const QUALITY_PRESETS: Readonly<Record<PerformanceTier, QualityPresetConf
     outlineMaxDistanceMeters: 0,
     blobShadowEnabled: true,
     particleBudget: 8,
-    targetFps: 30,
+    targetFps: 60,
     halftoneEnabled: false,
   },
 } as const;

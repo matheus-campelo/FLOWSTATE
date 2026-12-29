@@ -213,6 +213,10 @@ export class SfxSynth implements ISfxPlayer {
     const now = ctx.currentTime;
 
     switch (id) {
+      case 'train_pass':
+      case 'crowd':
+        this.synthStreet(ctx, outNode, now, volume, pitch, id);
+        break;
       case 'jump':
         this.synthJump(ctx, outNode, now, volume, pitch);
         break;
@@ -437,6 +441,65 @@ export class SfxSynth implements ISfxPlayer {
     } catch {
       // Já desconectado.
     }
+  }
+
+  private synthStreet(
+    ctx: SynthAudioContext,
+    out: SynthAudioNode,
+    now: number,
+    volume: number,
+    pitch: number,
+    id: 'train_pass' | 'crowd',
+  ): void {
+    if (!this.noiseBuffer) return;
+    const train = id === 'train_pass';
+    const peak = now + (train ? 1.86 : 0.25);
+    const end = peak + (train ? 1.2 : 0.67);
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    noise.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = train ? 0.6 : 1.9;
+    filter.frequency.setValueAtTime((train ? 80 : 510) * pitch, now);
+    filter.frequency.exponentialRampToValueAtTime((train ? 290 : 1030) * pitch, peak);
+    filter.frequency.exponentialRampToValueAtTime((train ? 90 : 640) * pitch, end);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(volume * (train ? 0.43 : 0.24), peak);
+    gain.gain.exponentialRampToValueAtTime(0.001, end);
+    noise.connect(filter);
+    filter.connect(gain);
+    const pan = train && ctx.createStereoPanner?.();
+    if (pan) {
+      pan.pan.setValueAtTime(-0.85, now);
+      pan.pan.linearRampToValueAtTime(0.85, end);
+      pan.connect(out);
+    }
+    gain.connect(pan || out);
+    noise.start(now);
+    noise.stop(end);
+    const horn = train && ctx.createOscillator();
+    if (horn) {
+      const level = ctx.createGain();
+      level.gain.setValueAtTime(0.001, now);
+      level.gain.linearRampToValueAtTime(0.075 * volume, now + 0.09);
+      level.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
+      horn.type = 'sawtooth';
+      horn.frequency.setValueAtTime(285 * pitch, now);
+      horn.frequency.linearRampToValueAtTime(264 * pitch, now + 0.8);
+      horn.connect(level);
+      level.connect(pan || out);
+      horn.start(now);
+      horn.stop(now + 0.85);
+    }
+    this.registerVoice(id, end, false, () => {
+      this.safeStopNode(noise);
+      if (horn) this.safeStopNode(horn);
+      filter.disconnect();
+      gain.disconnect();
+      if (pan) pan.disconnect();
+    });
   }
 
   private synthJump(

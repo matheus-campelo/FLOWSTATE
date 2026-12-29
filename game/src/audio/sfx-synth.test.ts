@@ -118,6 +118,22 @@ function createMockAudioContext() {
 }
 
 describe('SfxSynth', () => {
+  it('encerra a buzina, os trilhos e a torcida na pausa', async () => {
+    const { ctx, state } = createMockAudioContext();
+    const synth = new SfxSynth({ contextFactory: () => ctx });
+    await synth.initialize();
+    synth.play('train_pass');
+    synth.play('crowd');
+    expect(state.sources).toHaveLength(2);
+    expect(state.oscillators).toHaveLength(1);
+    synth.stopAll();
+    expect(synth.getActiveVoiceCount()).toBe(0);
+    for (const node of [...state.oscillators, ...state.sources]) {
+      expect(node.disconnect).toHaveBeenCalled();
+    }
+    synth.dispose();
+  });
+
   it('safely no-ops when AudioContext is unavailable (Node/Vitest)', async () => {
     const synth = new SfxSynth({ contextFactory: () => null });
     await expect(synth.initialize()).resolves.toBeUndefined();

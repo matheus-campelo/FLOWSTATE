@@ -1,5 +1,7 @@
 # Mundo, Biomas e Geração Procedural
 
+> **Cidade do M0** · [Voo da Arara](../04-production/m0-voo-da-arara.md) começa com 360 m fixos. O mesmo bairro volta com 15 combinações de passarelas e obstáculos. A semente seleciona a combinação de cada volta. O gerador por blocos de três faixas continua em `?classic=1`.
+
 ## 1. Ciclo de biomas
 **Urbano (parkour) → Orla/ladeira (skate) → Costa (surf) → Alpino (snowboard) → Urbano…** Cada zona dura ~20–40 s de corrida; a fronteira é a transição jogável (set-piece natural: píer, foz gelada, fim da neve). Ordem pode variar por corrida/evento; a sequência canônica ensina o jogo e a primeira transição acontece antes de 30 s.
 

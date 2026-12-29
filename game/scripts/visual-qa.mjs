@@ -5,6 +5,8 @@
  * Zero dependências externas (usa Node 22 nativo: http, fs, child_process, fetch, WebSocket).
  * Executa contra `game/dist/` já compilado:
  *   node game/scripts/visual-qa.mjs
+ *   node game/scripts/visual-qa.mjs --timing  (mede a largada sem capturas)
+ *   Acrescente --native-gl para usar o backend local do navegador.
  *
  * Artefatos salvos em `game/qa-artifacts/`:
  *   - 01-title-mobile.png
@@ -34,6 +36,7 @@ const VIEWPORT_WIDTH = 390;
 const VIEWPORT_HEIGHT = 844;
 const MAX_DRAW_CALLS = 150;
 const MAX_TRIANGLES = 600_000;
+const nativeGL = process.argv.includes('--native-gl');
 const CHROME_BIN = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 
 const MIME_TYPES = {
@@ -47,6 +50,7 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary',
@@ -121,10 +125,12 @@ function launchChrome(userDataDir) {
   return new Promise((resolve, reject) => {
     const args = [
       '--headless=new',
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
+      ...(nativeGL ? [] : [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--ignore-gpu-blocklist',
+      ]),
       `--window-size=${VIEWPORT_WIDTH},${VIEWPORT_HEIGHT}`,
       '--remote-debugging-port=0',
       '--no-sandbox',
@@ -308,12 +314,12 @@ class CdpClient {
     });
   }
 
-  async evaluate(expression, awaitPromise = true) {
+  async evaluate(expression, awaitPromise = true, timeoutMs = 20_000) {
     const result = await this.send('Runtime.evaluate', {
       expression,
       awaitPromise,
       returnByValue: true,
-    });
+    }, timeoutMs);
     if (result.exceptionDetails) {
       const desc =
         result.exceptionDetails.exception?.description ||
@@ -498,7 +504,8 @@ async function readDebugMetrics(cdp) {
         snapshot: rawSnapshot
           ? {
               distanceMeters: rawSnapshot.distanceMeters ?? 0,
-              laneIndex: rawSnapshot.laneIndex ?? 1,
+              lateralX: rawSnapshot.lateralX ?? null,
+              laneIndex: rawSnapshot.laneIndex ?? null,
               y: rawSnapshot.y ?? 0,
               speedMps: rawSnapshot.speedMps ?? 0,
               locomotion: rawSnapshot.locomotion ?? null,
@@ -543,6 +550,54 @@ async function waitForAppReady(cdp, timeoutMs = 15_000) {
     await sleep(200);
   }
   return false;
+}
+
+// Um passo de simulação por quadro para comparar exatamente a mesma cena.
+// A medida é o intervalo entre callbacks do navegador, sem captura de tela.
+async function timeStart(cdp) {
+  const tiers = [];
+  for (const tier of ['high', 'medium', 'low', 'minimal']) {
+    const measurement = await cdp.evaluate(`
+      (async () => {
+        const d = window.__FLOWSTATE_DEBUG__;
+        d.freeze(true);
+        d.setQualityTier('${tier}');
+        d.startRun(42);
+        const intervals = [];
+        let last, drawCalls = 0, triangles = 0;
+        for (let i = 0; i < 39; i++) {
+          const now = await new Promise(requestAnimationFrame);
+          if (i >= 9) intervals.push(now - last);
+          last = now;
+          d.stepSimulation(1);
+          const m = d.getMetrics();
+          drawCalls = Math.max(drawCalls, m.drawCalls);
+          triangles = Math.max(triangles, m.triangles);
+        }
+        intervals.sort((a,b) => a - b);
+        const p95 = intervals[Math.ceil(intervals.length * 0.95) - 1];
+        return {
+          frames: intervals.length,
+          fps: 1000 * intervals.length / intervals.reduce((a,b) => a+b, 0),
+          frameMsP95: p95, withinFrameBudget: p95 <= 16.7,
+          distance: d.getSnapshot().distanceMeters, drawCalls, triangles,
+          graphics: d.getGraphicsInfo()
+        };
+      })()
+    `, true, 180_000);
+    if (Math.abs(measurement.distance - 9.1) > 0.001 || !(measurement.drawCalls > 0) ||
+        measurement.drawCalls > MAX_DRAW_CALLS || measurement.triangles > MAX_TRIANGLES)
+      throw new Error('Amostra inválida ou acima do orçamento de desenho em ' + tier);
+    console.log(tier, measurement.fps.toFixed(2), 'fps, p95', measurement.frameMsP95.toFixed(1), 'ms');
+    tiers.push({tier, ...measurement});
+  }
+  const report = {
+    timestamp: new Date().toISOString(),
+    backend: nativeGL ? 'browser default' : 'SwiftShader',
+    viewport: {width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT, dpr: 1},
+    tiers,
+  };
+  fs.writeFileSync(path.join(ARTIFACTS_DIR, 'render-timing.json'), JSON.stringify(report, null, 2) + '\n');
 }
 
 async function main() {
@@ -625,6 +680,13 @@ async function main() {
       throw new Error(
         'Timed out waiting for <canvas> and window.__FLOWSTATE_DEBUG__.',
       );
+    }
+
+    if (process.argv.includes('--timing')) {
+      await timeStart(cdp);
+      const errors = [...consoleErrors, ...exceptions, ...logErrors];
+      if (errors.length) throw new Error(errors.join('\n'));
+      return;
     }
 
     // Fixa tier 'high' (com outlines inverted hull ativos) para capturas-régua e medição real.
@@ -755,6 +817,107 @@ async function main() {
       gameoverPngB64,
     );
 
+    // Um único dedo dirige, sustenta a parede e salta. Avançar somente a
+    // simulação elimina a variação de FPS do SwiftShader entre as máquinas.
+    const checkpoints = [];
+    const run = (code) => cdp.evaluate(
+      '(() => { const d = window.__FLOWSTATE_DEBUG__; ' + code + ' })()',
+    );
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }],
+    });
+    const step = (ticks) => run('d.stepSimulation(' + ticks + '); return d.getSnapshot()');
+    const capture = async (pathName) => {
+      await waitForRafFrames(cdp, 2);
+      const { drawCalls, triangles, snapshot } = await readDebugMetrics(cdp);
+      if (!(drawCalls > 0 && drawCalls <= MAX_DRAW_CALLS &&
+          triangles > 0 && triangles <= MAX_TRIANGLES)) {
+        throw new Error('Render fora do orçamento em ' + pathName);
+      }
+      checkpoints.push({pathName, drawCalls, triangles, snapshot});
+      writePngFromBase64(path.join(ARTIFACTS_DIR, pathName), await capturePngBase64(cdp));
+    };
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await run("d.freeze(true); document.getElementById('restart').click()");
+    await step(18);
+    await capture('08-duelo.png');
+    await step(159);
+    await touch('touchStart', 130, 620);
+    await touch('touchMove', 260, 620);
+    await step(60);
+    await capture('09-bifurcacao.png');
+    const wall = await step(105);
+    if (wall.locomotion !== 'wall') throw new Error('Falhou a entrada no mural por toque');
+    await capture('10-mural.png');
+    await touch('touchMove', 260, 525);
+    await touch('touchEnd');
+    const jump = await step(38);
+    if (jump.locomotion !== 'jump' || jump.y < 1) throw new Error('Falhou o salto no mural');
+    await capture('11-voo.png');
+    const land = await step(55);
+    if (!land.score) throw new Error('Pouso sem Flow');
+    await run("document.getElementById('pause').click()");
+    const paused = await step(60);
+    if (paused.distanceMeters !== land.distanceMeters || paused.opponent !== land.opponent)
+      throw new Error('O duelo avançou na pausa');
+    await run("document.getElementById('resume').click()");
+    await step(336);
+    await touch('touchStart', 330, 570);
+    await touch('touchMove', 104, 570);
+    await touch('touchEnd');
+    await step(135);
+    await touch('touchStart', 55, 570);
+    await touch('touchMove', 330, 570);
+    await touch('touchEnd');
+    await step(384);
+    await capture('12-arco.png');
+    const finished = await step(69);
+    if (finished.result !== 'Vitória' || finished.distanceMeters <= 360)
+      throw new Error('A corrida não continuou após a vitória');
+    await capture('13-resultado.png');
+    await run("document.getElementById('pause').click(); document.getElementById('home').click(); document.getElementById('solo').click(); document.getElementById('start').click()");
+    await step(155);
+    await touch('touchStart', 235, 570);
+    await touch('touchMove', 140, 570);
+    await touch('touchEnd');
+    await step(166);
+    await touch('touchStart', 180, 520);
+    await touch('touchMove', 180, 620);
+    await touch('touchEnd');
+    const solo = await step(16);
+    if (solo.locomotion !== 'slide' || solo.opponent !== 0 || !solo.score)
+      throw new Error('Falhou o deslize pelo mercado no modo livre');
+    await capture('14-mercado.png');
+    await run("d.startRun(42); d.triggerGesture('swipe_right')");
+    await step(322);
+    const recovery = await step(80);
+    if (recovery.y >= -2 || recovery.cause) throw new Error('Falha na marquise de recuperação');
+    await capture('15-marquise.png');
+
+    // Mesma simulação, inclusive ao destruir e recriar os alvos de HDR.
+    const graphics = [];
+    await run('d.startRun(42)');
+    const frozen = await step(18);
+    for (const [tier, shadowSize] of [
+      ['high', 1024], ['medium', 768], ['low', 512], ['minimal', 0], ['high', 1024],
+    ]) {
+      await run("d.setQualityTier('" + tier + "')");
+      const snapshot = await step(0);
+      if (JSON.stringify(snapshot) !== JSON.stringify(frozen))
+        throw new Error('Trocar a qualidade alterou a simulação em ' + tier);
+      const info = await run('return d.getGraphicsInfo()');
+      const { drawCalls, triangles } = await readDebugMetrics(cdp);
+      if (!info.environmentReady || info.shadowSize !== shadowSize ||
+          info.bloom !== (tier === 'high') || info.pixelRatio > 2 ||
+          !(drawCalls > 0 && drawCalls <= MAX_DRAW_CALLS &&
+            triangles > 0 && triangles <= MAX_TRIANGLES))
+        throw new Error('Falha no pipeline de ' + tier + ' ' + JSON.stringify(info));
+      graphics.push({ tier, ...info, drawCalls, triangles });
+    }
+    if (graphics.at(-1).textures > graphics[0].textures)
+      throw new Error('Texturas acumuladas ao alternar a qualidade');
+
     const drawCalls = finalMetrics.drawCalls;
     const triangles = finalMetrics.triangles;
     const coldStartMs = finalMetrics.coldStartMs ?? titleMetrics.coldStartMs;
@@ -789,6 +952,8 @@ async function main() {
         currentTier: finalMetrics.currentTier,
       },
       snapshot: finalMetrics.snapshot,
+      checkpoints,
+      graphics,
       consoleErrors,
       exceptions,
       logErrors,
@@ -800,6 +965,7 @@ async function main() {
         '05-thumbnail-48px.png',
         '06-closeup-avatar.png',
         '07-gameover-poster.png',
+        ...checkpoints.map((p) => p.pathName),
         'm0-report.json',
       ],
       checks: {

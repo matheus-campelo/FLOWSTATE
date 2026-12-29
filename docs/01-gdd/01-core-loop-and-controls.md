@@ -1,5 +1,7 @@
 # Core Loop, Meta Loop e Controles
 
+> **Teste jogável do M0** · [Voo da Arara](../04-production/m0-voo-da-arara.md) usa arraste contínuo com gesto vertical no mesmo toque. O arco decide o duelo aos 360 m e a corrida prossegue. As trocas discretas abaixo continuam em `?classic=1`.
+
 ## 1. Core Loop (dentro da corrida, 2–4 min)
 Nasce correndo → desvia, salta, desliza, coleta moedas/Flow → zona muda e o esporte troca em movimento (manobra de transição pontua) → velocidade e densidade de obstáculo sobem → erro encerra (ou revive por rewarded/IAP limitado) → resultado com distância, Flow, missão progredida e botão gigante de **"de novo"**. Near-miss pontua e celebra — risco calculado é a graça.
 

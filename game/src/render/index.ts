@@ -1,12 +1,7 @@
 export {
   URBAN_PALETTE,
   createCueTexture,
-  createToonMaterial,
-  setMaterialsHalftone,
-  type ToonMaterialOptions,
-  type ToonShaderMaterial,
   type ToonTextureKind,
-  type ToonUniformMap,
 } from './toon-material';
 
 export {

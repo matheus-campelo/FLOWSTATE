@@ -51,7 +51,7 @@ Atualizado em: **29/12/2026** (M0 Parkour jogável — `feat/m0-parkour-prototyp
 Qualquer asset binário ou procedural externo adicionado ao projeto deve cumprir **todos** os critérios abaixo antes do merge:
 
 1. **Licenças permitidas:** apenas **CC0**, **CC-BY (uso comercial permitido, atribuição registrada abaixo)**, **criação própria 100% original**, ou **geração por IA com proveniência declarada** (ferramenta, prompt/parâmetros, data, revisão humana). Licenças `NC`, `ND`, `SA` não aprovadas ou de origem incerta são **proibidas**.
-2. **Git LFS obrigatório:** binários (`.glb`, `.gltf`, `.fbx`, `.blend`, `.png`, `.tga`, `.psd`, `.hdr`, `.ktx2`, `.wav`, `.ogg`, `.mp3`, `.mp4`) são versionados via Git LFS (ver `.gitattributes`). Fontes brutas ficam em `raw-assets/`.
+2. **Git LFS obrigatório:** binários (`.glb`, `.gltf`, `.fbx`, `.blend`, `.png`, `.tga`, `.psd`, `.hdr`, `.ktx2`, `.wav`, `.ogg`, `.mp3`, `.mp4`, `.webp`, `.woff`) são versionados via Git LFS (ver `.gitattributes`). Fontes brutas ficam em `raw-assets/`.
 3. **Um dono por asset:** todo asset tem um responsável único e segue os prefixos `env_`, `prop_`, `char_`, `veh_`, `fx_`, `ui_`.
 4. **Orçamento:** respeitar [asset-budget.md](02-art-and-audio/asset-budget.md) e [mobile-performance.md](03-architecture/mobile-performance.md) (bundle alvo ≤100 MB, alerta CI >130 MB, bloqueio CI >160 MB).
 
@@ -59,4 +59,26 @@ Qualquer asset binário ou procedural externo adicionado ao projeto deve cumprir
 
 | Asset / Prefixo | Origem / Ferramenta | Licença | Dono | Data | Status |
 |---|---|---|---|---|---|
-| *Nenhum asset externo no M0* | 100% procedural (malhas Three.js + WebAudio sintetizado) | Próprio | FLOWSTATE | 29/12/2026 | Ativo no protótipo M0 (bundle web `0,703 MB`, APK debug `4,33 MB`). |
+| `ui_capa.webp` | ImageGen, 1672 × 941. Com os três estudos de direção, compor capa horizontal sem texto com atleta de fones e jaqueta laranja saltando, rival de tranças, arara e cidade costeira | IA | FLOWSTATE | 29/12/2026 | Revisão humana pendente |
+| `env_baia.webp` | ImageGen, 1774 × 887. A partir do primeiro estudo, pintar horizonte amplo da baía, mar, cidade, morro e bondinhos, sem interface nem atletas | IA | FLOWSTATE | 29/12/2026 | Revisão humana pendente |
+| `env_mural.webp` | ImageGen, 1983 × 793. A partir do estudo da parede, criar textura frontal de mural turquesa com arara azul e amarela e penas acompanhando a corrida | IA | FLOWSTATE | 29/12/2026 | Revisão humana pendente |
+| `ui_veloz.woff`, `ui_icon.svg` | Desenho vetorial original. Fonte de títulos criada com [contornos próprios](../raw-assets/arara/ui_veloz.py) e fontTools 4.61.1 (MIT, ferramenta de autoria) | Próprio | FLOWSTATE | 29/12/2026 | No build |
+| `env_rio.hdr` | Sonda de luz RGBE 512 × 256 gerada localmente por [bake-sky.mjs](../game/scripts/bake-sky.mjs) com céu, sol e reflexos do bairro | Próprio | FLOWSTATE | 29/12/2026 | No build |
+| Mapas de superfície e contato | Microtextura, normais, tabela ORM, emissão e decalque produzidos por [surface-maps.ts](../game/src/render/surface-maps.ts) | Próprio | FLOWSTATE | 29/12/2026 | Em memória |
+| `env_duelo-pbr.png`, `env_mural-pbr.png`, `env_mercado-pbr.png`, `char_atleta-pbr.png`, `env_classico-pbr.png` | Capturas dos dois modos em Chromium com qualidade Alta | Captura própria | FLOWSTATE | 29/12/2026 | Documentação |
+| Atletas, cidade, obstáculos, efeitos e áudio | Malhas e materiais Three.js em `arara-*.ts`, síntese WebAudio em `sfx-synth.ts` | Próprio | FLOWSTATE | 29/12/2026 | No build |
+| `env_duelo.png`, `env_mural-jogavel.png`, `env_mercado-jogavel.png`, `ui_abertura.png`, `char_atleta.png`, `voo-da-arara.mp4` | Capturas do jogo em Chromium e vídeo da simulação a 20 fps por FFmpeg, sem áudio | Captura própria | FLOWSTATE | 29/12/2026 | Documentação |
+
+Os [originais das texturas](../raw-assets/arara/) ficam fora do pacote. A versão web usa os derivados WebP de mesmo nome em `game/public/arara/`. Todos os arquivos são locais. As imagens de estudo e a apresentação continuam fora do jogo.
+
+### Referências de pré-produção do [Voo da Arara](04-production/m0-voo-da-arara.md)
+
+Material de planejamento fora do build, em [referencias/](04-production/referencias/). Responsável pela direção de arte do FLOWSTATE, Matheus. Registro de 29/12/2026. A captura é própria. A ferramenta ImageGen gerou os estudos de composição por IA. Instruções de geração resumidas abaixo. Matheus gostou da primeira imagem. A sequência completa aguarda revisão humana.
+
+| Arquivo | Origem e instruções |
+| --- | --- |
+| `env_parkour-m0.png` | QA do commit `63bc915` com `game/scripts/visual-qa.mjs`, Chromium, semente 42, captura de corrida 390 × 844 |
+| `env_voo-da-arara.png` | ImageGen, 941 × 1672, referência do avatar em `06-closeup-avatar.png` do mesmo QA. Reimaginar o atleta de jaqueta laranja e mochila turquesa em terceira pessoa, cel shading, cidade costeira brasileira, mercado à esquerda, mural da arara à direita, trem amarelo abaixo e torre ao fundo |
+| `env_parede-da-arara.png` | ImageGen, 941 × 1671, com a primeira arte. Avançar a câmera, pé na parede vertical, asa pintada atrás do corredor, trem cruzando o vão e terraço de pouso à vista |
+| `env_reencontro.png` | ImageGen, 941 × 1672, com os dois estudos anteriores. Reunir os atletas na torre, rival de tranças em ameixa e lima, torcida, posição e pausa no HUD |
+| `FLOWSTATE-Voo-da-Arara.pdf` | Apresentação própria com os três estudos e diagrama vetorial do percurso. Montagem em ReportLab com Open Sans (Apache 2.0) e exportação por Ghostscript |

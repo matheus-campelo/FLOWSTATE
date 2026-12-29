@@ -1,5 +1,7 @@
 # Especificação das 4 Modalidades
 
+> **M0 em avaliação** · O [parkour dos telhados](modalities/parkour.md) abre com direção lateral contínua, duelo opcional e saltos entre níveis. O plano de quatro modalidades continua sujeito aos testes de cada marco.
+
 > Expandir cada uma com [TEMPLATE-modality.md](../templates/TEMPLATE-modality.md) quando o marco dela chegar. Zona só nasce se a anterior passar no gate (3 zonas excelentes > 4 medíocres).
 
 ## 1. Parkour — cidade vertical (zona de abertura)

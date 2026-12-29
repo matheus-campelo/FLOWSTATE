@@ -1,0 +1,46 @@
+# ADR 0002 — Direção lateral livre e rival local no parkour
+
+**Experimento implementado em 29/12/2026, adoção definitiva pendente.** Experimento do [Voo da Arara](../../04-production/m0-voo-da-arara.md). A [spec do parkour atual](../../01-gdd/modalities/parkour.md) continua descrevendo a versão de referência até o teste.
+
+## O que entrou no protótipo
+
+A entrada padrão chama [playArara](../../../game/src/ui/arara-game.ts). A opção `?classic=1` carrega a versão anterior sob demanda. O teste isola a física contínua da HFSM discreta, preservando a referência para a comparação humana. Compartilha o passo fixo de 60 Hz, o perfil do parkour, a curva de velocidade, os presets adaptativos, a síntese de som e a ponte Capacitor.
+
+- [AraraInput](../../../game/src/core/arara-input.ts) rastreia um dedo e aceita uma puxada vertical durante a direção contínua. [AraraRace](../../../game/src/modes/parkour/arara-race.ts) integra cada atleta em separado. O replay local registra comandos de uma trajetória programada ao carregar o módulo. Ele usa a mesma física da partida e a mesma primeira volta fixa. Não há arquivo de outra versão nem correção da posição da rival.
+- [AraraCourse](../../../game/src/modes/parkour/arara-course.ts) descreve pisos sobrepostos e obstáculos em metros. [AraraScene](../../../game/src/render/arara-scene.ts) cria lotes na inicialização e os reposiciona na mudança de volta. A ponte fica translúcida durante a recuperação na marquise. O cenário e a disputa leem o mesmo relógio.
+- [Testes](../../../game/src/modes/parkour/arara-race.test.ts) executam sequências de comandos na física real. A amostra cobre uma trajetória válida por ligação e casos dedicados das rotas alternativas. A busca exaustiva de todas as trajetórias possíveis fica fora deste experimento. A aprovação depende da avaliação em aparelho e com jogadores.
+
+## Evidência do M0 em `63bc915`
+
+- O [perfil](../../../game/src/modes/parkour/parkour-profile.ts) troca 2,2 m em 0,12 s entre três posições. O [reconhecedor](../../../game/src/core/input-buffer.ts) fecha o gesto após o primeiro swipe. O ramo `continuous_carve` da [HFSM](../../../game/src/core/hfsm.ts) aceita direção −1/0/1 e limita X a uma faixa de cada lado. Ele pula a entrada lateral discreta que detecta parede. Apenas ativá-lo deixaria lacunas no controle.
+- O [renderizador](../../../game/src/render/world-renderer.ts) multiplica a largura por três e desenha os segmentos de telhado na altura zero. A HFSM consulta índices de faixa em fendas, apoios e paredes. A [câmera](../../../game/src/render/camera-rig.ts) recua ainda mais em retrato. A captura de QA da semente 42 em 390 × 844 mostra o efeito. A amostra após a manobra registrou 98 chamadas de desenho e 7.546 triângulos em Chromium com SwiftShader. Medir novamente no celular com as duas rotas e os dois atletas visíveis.
+- O [streamer](../../../game/src/track/chunk-streamer.ts) inicia com 40 m de respiro e preenche adiante na banda 1. A 14 m/s, isso garante apenas 2,86 s de piso livre. A [curva](../../../game/src/core/difficulty-curve.ts) prevê 6 s de introdução. No ensaio sem comandos, 923 de 1.000 corridas terminaram antes de 6 s. A primeira morte ocorreu no passo 196, cerca de 3,27 s, inclusive na semente 4. A semente 42 terminou no passo 287. Isso testa a segurança da abertura, sem inferir comportamento humano.
+
+**Reprodução do ensaio.** No commit de referência, para cada semente inteira de 1 a 1.000, criar `RunnerHfsm` com `PARKOUR_PROFILE` e `DifficultyCurve` padrão com `portalTriggeredByTrack` ligado. Usar `ChunkStreamer` com a biblioteca real, portal, respiro, 12 slots e 160 m de antecipação, como em [GameApp](../../../game/src/ui/game-app.ts). Chamar `startRun(seed)`. Para cada passo de 1 a 360, definir a fase de batida em `passo / 60 × 126 / 60`, sincronizar `ChunkSyncBuffer`, executar `step(1/60, entradas)` sem gestos e atualizar o streamer com Z, velocidade de pelo menos 14 m/s e banda corrente. Interromper ao perder `runActive`. Somar corridas ainda ativas ao fim. Na nova abertura, exigir 1.000 de 1.000 com a linha neutra segura, via geometria.
+
+## Opções
+
+| Opção | Ganho | Custo ou limite |
+| --- | --- | --- |
+| Mais faixas discretas | Reaproveita as máscaras e o simulador | A posição de pouso ainda é escolhida pelo jogo |
+| Avanço automático, X contínuo e superfícies por trecho | Permite escolher o ponto de contato, trajetórias com altura e uma câmera previsível em retrato | Exige validar alcance, apoio, colisões e enquadramento juntos |
+| Direção 3D livre com câmera manual | Permite virar e explorar em qualquer direção | Pede outro esquema de controle e dificulta prever a próxima decisão com um polegar |
+
+## Decisão a experimentar
+
+Testar a segunda opção em Three.js + Capacitor, selecionada antes da largada. Manter a pista clássica disponível para comparação. Preservar o passo fixo, eventos, pools, instrumentos de desempenho e dados da versão atual. As entregas seguem a ordem do plano.
+
+1. **Direção e corpo.** Em `input-buffer.ts`, separar amostra contínua de X dos eventos verticais. Converter a diferença desde o toque em alvo relativo, limitar alcance pela aceleração e velocidade, amostrar no passo fixo e zerar intenção no cancelamento ou pausa. Suprimir tap e hold genéricos durante arraste. Testar gesto diagonal, reversão, troca de dedo, salto com o dedo apoiado e retomada. Fazer o teclado alimentar o mesmo eixo. Em `blackboard.ts` e `hfsm.ts`, usar X real, velocidade, altura e apoio. Faixa mais próxima serve apenas à compatibilidade.
+2. **Piso compartilhado.** Em `contracts.ts` e `parkour-chunks.ts`, descrever cada superfície por limites laterais e altura ao longo do avanço, material, bordas e pontos de conexão. Permitir mais de um apoio por seção. Na descida usar o primeiro piso cruzado de cima para baixo pelos pés, respeitando a largura do corpo. A marquise precisa receber uma queda sem teleporte pela laje superior. Usar a mesma geometria para física, desenho, câmera, sombra, itens e validação. Definir comprimentos úteis de parede pelo tempo de contato e perfil, incluindo chegada lenta. A 14 m/s, 1,6 s de contato cobrem no máximo 22,4 m. Dar piso de entrada e espaço de salto dentro dos 40 m do mural.
+3. **Disputa justa.** Em `hfsm.ts`, compor velocidade base e modificador temporário antes de integrar o avanço. Usar progresso longitudinal comum às rotas, medido desde a largada, independente da origem local. Evitar prêmio por zigue-zague. Gravar entradas e reproduzir a rival com a mesma física, semente, versão de percurso e perfil. Compartilhar geometria imutável e separar estado de coleta, colisão e eventos. Desativar a gravação quando qualquer versão divergir. O relógio da disputa é comum. Pausa congela ambos. Efeito de impacto individual deve ser visual. Comparar o instante interpolado de cruzamento do arco, inclusive no mesmo passo. Empate exato divide a vitória.
+4. **Mundo e continuação.** Em `world-renderer.ts`, `camera-rig.ts`, `runner-avatar.ts` e `game-app.ts`, pré-alocar os atores, eventos e módulos. Ativar o trem uma única vez ao primeiro atleta alcançar o gatilho. Ensaiar a aproximação com posições extremas. Ao sair do arco, conectar a um telhado largo e seguro. Para reaproveitar trechos antigos, converter máscaras em intervalos físicos na preparação e validar cada ligação antes de oferecê-la. Sem encaixar o avatar de volta numa faixa. Se faltar ligação, carregar o respiro compatível já preparado.
+
+## Testes antes de ampliar
+
+- **Alcance.** O [simulador atual](../../../game/src/track/solvability-simulator.ts) usa máscaras e tempo de troca. Para a nova rota, propagar estados alcançáveis de X, velocidade lateral, altura, velocidade vertical e apoio em passos fixos. Guardar uma sequência de comandos e reproduzi-la na HFSM real para cada saída anunciada. Cobrir aproximações válidas, emendas e os extremos de velocidade com bônus e penalidades. A linha comum deve funcionar sem bônus. A 24 m/s, uma janela inicial de leitura de 1,5 s pede 36 m visíveis antes da decisão. Confirmar no enquadramento mais estreito.
+- **Regressão.** Antes da geração variável, testar queda na marquise, colisão lateral, chegada simultânea, ultrapassagem, revanche idêntica, pausa e troca de origem. Só depois executar 10.000 combinações de trechos, incluindo 14, 19 e 24 m/s. Registrar semente e comandos em cada falha. O simulador antigo continua cobrindo a pista clássica.
+- **Custo.** Medir na bifurcação e no reencontro. Um segundo avatar detalhado pode consumir a margem de chamadas. Medir o custo isolado, agrupar malhas por material e simplificar contorno distante antes de cortar sinais de jogo. Validar [orçamento mobile](../mobile-performance.md), capturas comparáveis e vídeo em aparelho. Sem alocações por frame nos caminhos quentes.
+
+## Consequências
+
+O primeiro custo é manter temporariamente duas formas de controlar e validar o parkour. Só promover a nova após o teste humano e técnico descrito no plano. Se a direção passar e a disputa distrair, conservar as rotas e retirar a rival da experiência padrão. Registrar o resultado nesta ADR e atualizar controles, modalidade, geração e arquitetura no PR que adotar a mudança. A [ADR 0001](0001-engine-selection.md) continua regendo a escolha de motor.

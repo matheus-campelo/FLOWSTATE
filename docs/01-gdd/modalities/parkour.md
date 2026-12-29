@@ -1,5 +1,13 @@
 # Spec de Modalidade — Parkour
 
+## Experimento de abertura · Voo da Arara
+
+O [percurso de 360 m](../../04-production/m0-voo-da-arara.md) tem largura de 11,2 m. Arrastar um quarto da tela pede 3 m de deslocamento relativo ao ponto de toque. O movimento lateral tem limite de 11 m/s no chão e 56% dessa velocidade no ar. Ao soltar, o atleta termina o deslocamento pedido. O toque seguinte usa a posição atual como referência. O teclado usa o mesmo controle com A/D ou as setas. Puxar para cima salta e para baixo desliza ou acelera a descida. O jogo aceita a correção horizontal durante o gesto vertical.
+
+Pela direita, a rampa leva ao mural aos 64 m. A indicação de salto aparece aos 77 m. Uma saída limpa chega à passarela e rende 2,5 m/s extras por 1,8 s. Sem salto, a rede e a marquise amortecem a queda, com perda de 2 m/s por um segundo. No mercado, o deslize sob o toldo rende 1,5 m/s por 1,5 s. Vale o melhor bônus ativo, com teto de 24 m/s. O arco decide a disputa pelo instante interpolado de passagem. O relógio de ambos para durante a pausa.
+
+## Referência de três faixas · `?classic=1`
+
 > Expansão oficial da modalidade de abertura (**M0**) conforme [TEMPLATE-modality.md](../../templates/TEMPLATE-modality.md) e [02-modalities-spec.md](../02-modalities-spec.md). Os números desta spec refletem diretamente o perfil implementado em [`PARKOUR_PROFILE`](../../../game/src/modes/parkour/parkour-profile.ts), a curva em [`difficulty-curve.ts`](../../../game/src/core/difficulty-curve.ts) e a biblioteca [`parkour-chunks.ts`](../../../game/src/modes/parkour/parkour-chunks.ts).
 
 ## 1. Identidade e Sensação (Game Feel)

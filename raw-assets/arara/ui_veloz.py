@@ -1,0 +1,51 @@
+"""Desenho original da fonte de títulos. Gerar de game/ com Python 3 e fontTools 4.61.1."""
+
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.svgLib.path import parse_path
+glyphs={'.notdef':(450,''),' ':(292,'')}
+def letter(c,w,p):
+ glyphs[c]=(w+102,p)
+letter('A',675,'M-14 0 195 730H476L684 0H465L437 124H226L198 0Z M256 279H406L331 569Z')
+letter('V',663,'M0 730H220L331 215L445 730H664L466 0H194Z')
+letter('O',612,'M0 506Q0 743 306 743Q612 743 612 506V224Q612 -13 306 -13Q0 -13 0 224Z M210 223Q210 155 306 155Q402 155 402 223V507Q402 575 306 575Q210 575 210 507Z')
+letter('D',610,'M0 0V730H313Q610 730 610 494V236Q610 0 313 0Z M210 170H295Q400 170 400 257V473Q400 560 295 560H210Z')
+letter('R',617,'M0 0V730H335Q606 730 606 525V460Q606 329 484 283L644 0H411L289 249H207V0Z M207 401H319Q405 401 405 468V507Q405 570 319 570H207Z')
+letter('P',578,'M0 0V730H322Q578 730 578 524V430Q578 212 322 212H207V0Z M207 378H307Q378 378 378 451V495Q378 568 307 568H207Z')
+letter('E',526,'M0 0V730H526V563H207V452H482V293H207V167H535V0Z')
+letter('F',515,'M0 0V730H530L498 554H207V429H454V261H207V0Z')
+letter('I',212,'M0 0V730H212V0Z')
+letter('L',480,'M0 0V730H210V175H499L463 0Z')
+letter('T',570,'M0 730H570V552H391V0H179V552H0Z')
+letter('W',878,'M0 730H203L267 293L355 730H522L608 293L673 730H876L727 0H509L437 369L366 0H148Z')
+letter('C',575,'M0 508Q0 743 308 743Q575 743 575 530V457H369V497Q369 574 290 574Q207 574 207 495V228Q207 155 290 155Q369 155 369 230V278H575V200Q575 -13 294 -13Q0 -13 0 206Z')
+letter('S',562,'M5 216H202Q202 140 287 140Q357 140 357 194Q357 237 244 274Q5 337 5 495Q5 743 292 743Q553 743 553 518H353Q353 587 281 587Q210 587 210 533Q210 490 315 461Q563 399 563 228Q563 -13 277 -13Q5 -13 5 216Z')
+letter('K',620,'M0 0V730H207V429L393 730H625L400 383L645 0H397L207 322V0Z')
+letter('U',605,'M0 730H210V232Q210 157 303 157Q395 157 395 232V730H605V220Q605 -13 303 -13Q0 -13 0 220Z')
+letter('N',626,'M0 0V730H215L432 336V730H626V0H411L194 394V0Z')
+letter('H',608,'M0 0V730H207V457H400V730H608V0H400V279H207V0Z')
+letter('M',734,'M0 0V730H225L367 382L509 730H734V0H540V405L428 120H306L194 405V0Z')
+letter('J',489,'M0 0V177H169Q279 177 279 289V730H489V240Q489 0 221 0Z')
+letter('G',598,'M0 506Q0 743 306 743Q598 743 598 511H392Q382 575 300 575Q207 575 207 495V235Q207 155 304 155H394V284H300V422H598V0H291Q0 0 0 224Z')
+letter('Ó',612,glyphs['O'][1]+' M218 780L313 927H533L374 780Z')
+glyphs['0']=glyphs['O']
+fb=FontBuilder(1000,isTTF=True)
+g,m,cmap={},{},{}
+for key,(width,p) in glyphs.items():
+ name=key if key=='.notdef' else 'uni%04x'%ord(key)
+ if key!='.notdef':cmap[ord(key)]=name
+ pen=TTGlyphPen(None)
+ parse_path(p,TransformPen(pen,(1,0,0.165,1,12,0)))
+ g[name]=pen.glyph()
+ m[name]=(width,min((x for x,y in g[name].coordinates),default=0))
+fb.setupGlyphOrder(list(g))
+fb.setupCharacterMap(cmap)
+fb.setupGlyf(g)
+fb.setupHorizontalMetrics(m)
+fb.setupHorizontalHeader(ascent=940,descent=-160)
+fb.setupNameTable(dict(familyName='Flowstate Veloz',styleName='ExtraBold Italic',fullName='Flowstate Veloz ExtraBold Italic',psName='FlowstateVeloz-ExtraBoldItalic'))
+fb.setupOS2(sTypoAscender=940,sTypoDescender=-160,usWinAscent=940,usWinDescent=160,usWeightClass=800)
+fb.setupPost()
+fb.font.flavor='woff'
+fb.save('public/arara/ui_veloz.woff')

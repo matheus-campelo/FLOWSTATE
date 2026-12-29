@@ -1,3 +1,5 @@
+import { RacePipeline } from './race-pipeline';
+import { SurfaceMaps, finishGeometry, Finish } from './surface-maps';
 import * as THREE from 'three';
 
 import {
@@ -26,13 +28,7 @@ import {
   getQualityPreset,
   type QualityChangeReason,
 } from './quality-presets';
-import {
-  createCueTexture,
-  createToonMaterial,
-  setMaterialsHalftone,
-  URBAN_PALETTE,
-  type ToonShaderMaterial,
-} from './toon-material';
+import { createCueTexture, URBAN_PALETTE } from './toon-material';
 
 /**
  * Visão de chunk ativo enviada por `main.ts` para o renderizador.
@@ -66,6 +62,7 @@ export interface WorldRendererOptions {
 }
 
 export interface DebugSceneInfo {
+  readonly graphics: ReturnType<RacePipeline['inspect']>;
   readonly drawCalls: number;
   readonly triangles: number;
   readonly avatarTriangles: number;
@@ -165,15 +162,15 @@ export class WorldRenderer {
 
   // Referências para cleanup e updates de preset sem alocação.
   private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly toonMaterials: ToonShaderMaterial[] = [];
+  private readonly surfaces: THREE.MeshStandardMaterial[] = [];
   private readonly outlineMaterials: OutlineShaderMaterial[] = [];
   private readonly textures: THREE.Texture[] = [];
   private readonly skyMaterial: THREE.MeshBasicMaterial;
-  private readonly coinMat: ToonShaderMaterial;
-  private readonly wallRunMat: ToonShaderMaterial;
-  private readonly portalMat: ToonShaderMaterial;
-  private readonly flowOrbMat: ToonShaderMaterial;
-  private readonly particleMat: THREE.MeshBasicMaterial;
+  private readonly coinMat: THREE.MeshStandardMaterial;
+  private readonly wallRunMat: THREE.MeshStandardMaterial;
+  private readonly portalMat: THREE.MeshStandardMaterial;
+  private readonly flowOrbMat: THREE.MeshStandardMaterial;
+  private readonly particleMat: THREE.MeshStandardMaterial;
   private readonly skyDome: THREE.Mesh;
 
   // Estado sincronizado (zero-GC).
@@ -210,24 +207,23 @@ export class WorldRenderer {
   // Último viewport conhecido para aplicar renderScale.
   private viewportWidth = 390;
   private viewportHeight = 844;
-  private currentRenderScale = 0.95;
+  private readonly pipeline: RacePipeline;
+  private readonly maps = new SurfaceMaps();
 
   constructor(canvas: HTMLCanvasElement, options: WorldRendererOptions = {}) {
     this.laneWidthMeters = options.laneWidthMeters ?? 2.6;
     this.trackWidthMeters = this.laneWidthMeters * 3;
     const initialTier = options.initialTier ?? 'high';
     const initialPreset = getQualityPreset(initialTier);
-    this.currentRenderScale = initialPreset.renderScale;
 
     this.renderer = this.createWebGLRenderer(canvas);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(URBAN_PALETTE.skyMid);
 
     this.camera = new THREE.PerspectiveCamera(60, 9 / 16, 0.3, 240);
     this.cameraRig = new CameraRig(this.camera);
+    this.pipeline = new RacePipeline(this.renderer, this.scene, this.camera);
 
     this.perfMonitor = new PerfMonitor(120, initialTier);
     this.qualityController = new AdaptiveQualityController({
@@ -245,7 +241,7 @@ export class WorldRenderer {
     const skyGeo = new THREE.SphereGeometry(190, 14, 8);
     this.geometries.push(skyGeo);
     this.skyMaterial = new THREE.MeshBasicMaterial({
-      color: skyTex ? 0xffffff : URBAN_PALETTE.skyMid,
+      color: skyTex ? 0xf6f5ef : URBAN_PALETTE.skyMid,
       map: skyTex,
       side: THREE.BackSide,
       depthWrite: false,
@@ -284,125 +280,63 @@ export class WorldRenderer {
       }),
     );
 
-    // Materiais toon compartilhados por tipo de obstáculo/superfície.
-    const rooftopMat = this.trackToon({
+    // Materiais PBR compartilhados por tipo de obstáculo/superfície.
+    const rooftopMat = this.surface({
       color: URBAN_PALETTE.concreteLight,
-      bands: 2,
       map: rooftopTex,
-      mapBlendMode: 'replace',
-      rimStrength: 0.12,
-      halftoneStrength: initialPreset.halftoneEnabled ? 0.08 : 0,
     });
-    const buildingBodyMat = this.trackToon({
+    const buildingBodyMat = this.surface({
       color: URBAN_PALETTE.concreteMid,
-      shadowColor: URBAN_PALETTE.shadowIndigo,
-      bands: 2,
-      rimStrength: 0.08,
-      halftoneStrength: 0,
     });
-    const lowBarrierMat = this.trackToon({
+    const lowBarrierMat = this.surface({
       color: URBAN_PALETTE.dangerRed,
-      bands: 2,
       map: arrowsUpRedTex,
-      mapBlendMode: 'replace',
-      rimColor: 0xffd0d6,
-      rimStrength: 0.5,
-      halftoneStrength: initialPreset.halftoneEnabled ? 0.14 : 0,
     });
-    const vaultBoxMat = this.trackToon({
+    const vaultBoxMat = this.surface({
       color: URBAN_PALETTE.accentOrange,
-      bands: 2,
       map: arrowsUpOrangeTex,
-      mapBlendMode: 'replace',
-      rimColor: 0xffe4b8,
-      rimStrength: 0.48,
-      halftoneStrength: initialPreset.halftoneEnabled ? 0.14 : 0,
     });
-    const highBeamMat = this.trackToon({
+    const highBeamMat = this.surface({
       color: URBAN_PALETTE.dangerRed,
-      bands: 2,
       map: arrowsDownTex,
-      mapBlendMode: 'replace',
-      rimColor: 0xffffff,
-      rimStrength: 0.48,
-      halftoneStrength: initialPreset.halftoneEnabled ? 0.14 : 0,
     });
-    const highBeamLegMat = this.trackToon({
+    const highBeamLegMat = this.surface({
       color: URBAN_PALETTE.rooftopDeck,
-      bands: 2,
-      rimStrength: 0.2,
-      halftoneStrength: 0,
     });
-    const fullWallMat = this.trackToon({
+    const fullWallMat = this.surface({
       color: URBAN_PALETTE.dangerRed,
-      bands: 2,
       map: stripesTex,
-      mapBlendMode: 'replace',
-      rimColor: 0xffc6cf,
-      rimStrength: 0.45,
-      halftoneStrength: initialPreset.halftoneEnabled ? 0.14 : 0,
     });
-    this.wallRunMat = this.trackToon({
+    wallRunTex?.repeat.set(4, 1);
+    this.wallRunMat = this.surface({
       color: URBAN_PALETTE.wallRunTurquoise,
-      bands: 2,
       map: wallRunTex,
-      mapBlendMode: 'replace',
-      uvScale: [4, 1],
-      rimColor: 0xc8fff2,
-      rimStrength: 0.38,
-      emissiveColor: URBAN_PALETTE.wallRunTurquoise,
-      emissiveStrength: 0.06,
-      halftoneStrength: initialPreset.halftoneEnabled ? 0.08 : 0,
+      emissive: URBAN_PALETTE.wallRunTurquoise,
+      emissiveIntensity: 0.06,
     });
-    const rampMat = this.trackToon({
+    const rampMat = this.surface({
       color: URBAN_PALETTE.accentOrange,
-      bands: 2,
       map: arrowsUpOrangeTex,
-      mapBlendMode: 'replace',
-      rimColor: 0xffeab8,
-      rimStrength: 0.4,
-      halftoneStrength: 0,
     });
-    this.coinMat = this.trackToon({
+    this.coinMat = this.surface({
       color: URBAN_PALETTE.coinYellow,
-      bands: 2,
       map: coinTex,
-      mapBlendMode: 'replace',
-      rimColor: 0xffffff,
-      rimStrength: 0.68,
-      emissiveColor: 0xffa600,
-      emissiveStrength: 0.22,
-      halftoneStrength: 0,
+      emissive: 0xffa600,
+      emissiveIntensity: 0.22,
     });
-    this.flowOrbMat = this.trackToon({
+    this.flowOrbMat = this.surface({
       color: URBAN_PALETTE.electricCyan,
-      bands: 2,
-      rimColor: 0xffffff,
-      rimStrength: 0.8,
-      emissiveColor: URBAN_PALETTE.electricCyan,
-      emissiveStrength: 0.45,
-      halftoneStrength: 0,
+      emissive: URBAN_PALETTE.electricCyan,
+      emissiveIntensity: 0.45,
     });
-    this.portalMat = this.trackToon({
+    this.portalMat = this.surface({
       color: URBAN_PALETTE.accentMagenta,
-      bands: 2,
       map: portalTex,
-      mapBlendMode: 'replace',
-      rimColor: 0xffffff,
-      rimStrength: 0.6,
-      emissiveColor: URBAN_PALETTE.electricCyan,
-      emissiveStrength: 0.22,
-      halftoneStrength: 0,
+      emissive: URBAN_PALETTE.electricCyan,
+      emissiveIntensity: 0.22,
     });
-    const skylineMat = this.trackToon({
+    const skylineMat = this.surface({
       color: URBAN_PALETTE.skylineMid,
-      shadowColor: 0x3b4fa0,
-      bands: 2,
-      rimColor: 0xb6efff,
-      rimStrength: 0.16,
-      fogNear: 48,
-      fogFar: 155,
-      halftoneStrength: 0,
     });
 
     // Geometrias unitárias pré-alocadas com normais suavizadas para inverted hull limpo.
@@ -415,7 +349,10 @@ export class WorldRenderer {
     coinGeo.rotateX(Math.PI / 2);
     const flowOrbGeo = this.prepGeo(new THREE.OctahedronGeometry(0.46, 0), true);
     const pillarGeo = this.prepGeo(new THREE.BoxGeometry(0.65, 6.2, 0.65), true);
-    const archGeo = this.prepGeo(new THREE.BoxGeometry(this.trackWidthMeters + 2.4, 0.95, 0.9), true);
+    const archGeo = this.prepGeo(
+      new THREE.BoxGeometry(this.trackWidthMeters + 2.4, 0.95, 0.9),
+      true,
+    );
 
     // Instanced pools (zero alocação em corrida).
     this.rooftopPool = this.createPool(rooftopGeo, rooftopMat, null, MAX_ROOFTOPS, 'env_rooftops');
@@ -468,20 +405,8 @@ export class WorldRenderer {
       MAX_WALL_RUN_PANELS,
       'prop_wall_run_panels',
     );
-    this.rampPool = this.createPool(
-      rampGeo,
-      rampMat,
-      obstacleOutlineMat,
-      MAX_RAMPS,
-      'prop_ramps',
-    );
-    this.coinPool = this.createPool(
-      coinGeo,
-      this.coinMat,
-      coinOutlineMat,
-      MAX_COINS,
-      'prop_coins',
-    );
+    this.rampPool = this.createPool(rampGeo, rampMat, obstacleOutlineMat, MAX_RAMPS, 'prop_ramps');
+    this.coinPool = this.createPool(coinGeo, this.coinMat, coinOutlineMat, MAX_COINS, 'prop_coins');
     this.flowOrbPool = this.createPool(
       flowOrbGeo,
       this.flowOrbMat,
@@ -513,10 +438,14 @@ export class WorldRenderer {
 
     // Partículas cartoon planas (estrelas/faíscas em InstancedMesh único).
     const particleGeo = this.prepGeo(new THREE.OctahedronGeometry(0.16, 0), false);
-    this.particleMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      toneMapped: false,
-    });
+    finishGeometry(particleGeo, Finish.Enamel);
+    this.particleMat = this.maps.apply(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd35a,
+        emissive: 0xff9d20,
+        emissiveIntensity: 1.3,
+      }),
+    );
     this.particleMesh = new THREE.InstancedMesh(particleGeo, this.particleMat, MAX_PARTICLES);
     this.particleMesh.name = 'fx_comic_particles';
     this.particleMesh.frustumCulled = false;
@@ -549,14 +478,16 @@ export class WorldRenderer {
     this.initSkylineLayout();
 
     // Protagonista urbano estilizado.
-    this.avatar = new RunnerAvatar({
-      steppedAnimation: options.steppedAnimation ?? true,
-    });
+    this.avatar = new RunnerAvatar(
+      {
+        steppedAnimation: options.steppedAnimation ?? true,
+      },
+      this.maps,
+    );
     this.avatar.applyQualitySettings(
       initialPreset.outlineEnabled,
       initialPreset.outlineMaxDistanceMeters,
       initialPreset.blobShadowEnabled,
-      initialPreset.halftoneEnabled,
     );
     this.scene.add(this.avatar.root);
 
@@ -663,9 +594,9 @@ export class WorldRenderer {
 
     // 2. Pulso sutil sincronizado com `beatPhase` nos elementos rítmicos da pista.
     const beatPulse = Math.pow(Math.max(0, 1 - this.snapshot.beatPhase * 2.4), 2);
-    this.wallRunMat.uniforms.uEmissiveStrength.value = 0.04 + beatPulse * 0.14;
-    this.portalMat.uniforms.uEmissiveStrength.value = 0.18 + beatPulse * 0.36;
-    this.flowOrbMat.uniforms.uEmissiveStrength.value = 0.36 + beatPulse * 0.45;
+    this.wallRunMat.emissiveIntensity = 0.04 + beatPulse * 0.14;
+    this.portalMat.emissiveIntensity = 0.18 + beatPulse * 0.36;
+    this.flowOrbMat.emissiveIntensity = 0.83 + beatPulse * 0.85;
 
     // 3. Reconstrói matrizes dos pools instanciados (ZERO alocação!).
     this.rebuildChunkInstances();
@@ -680,7 +611,7 @@ export class WorldRenderer {
     this.skyDome.position.set(this.camera.position.x, 0, this.camera.position.z);
 
     // 5. Render final.
-    this.renderer.render(this.scene, this.camera);
+    this.pipeline.render(0, 0, 0);
 
     this.lastDrawCalls = this.renderer.info.render.calls;
     this.lastTriangles = this.renderer.info.render.triangles;
@@ -720,11 +651,7 @@ export class WorldRenderer {
     this.viewportWidth = safeW;
     this.viewportHeight = safeH;
 
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    // Teto mobile 2.0 × renderScale (1.0 -> 0.75) para nunca saturar GPUs HiDPI.
-    const effectiveRatio = Math.min(2.0, dpr) * this.currentRenderScale;
-    this.renderer.setPixelRatio(effectiveRatio);
-    this.renderer.setSize(safeW, safeH, false);
+    this.pipeline.resize(safeW, safeH, this.qualityController.currentTier);
     this.cameraRig.setAspect(safeW / safeH);
   }
 
@@ -747,6 +674,7 @@ export class WorldRenderer {
   /** Retorna informações estruturais para QA visual e telemetria de cena-régua. */
   getDebugSceneInfo(): DebugSceneInfo {
     return {
+      graphics: this.pipeline.inspect(),
       drawCalls: this.lastDrawCalls,
       triangles: this.lastTriangles,
       avatarTriangles: this.avatar.getTriangleCount(),
@@ -797,8 +725,8 @@ export class WorldRenderer {
     for (let i = 0; i < this.geometries.length; i += 1) {
       this.geometries[i]?.dispose();
     }
-    for (let i = 0; i < this.toonMaterials.length; i += 1) {
-      this.toonMaterials[i]?.dispose();
+    for (let i = 0; i < this.surfaces.length; i += 1) {
+      this.surfaces[i]?.dispose();
     }
     for (let i = 0; i < this.outlineMaterials.length; i += 1) {
       this.outlineMaterials[i]?.dispose();
@@ -808,12 +736,16 @@ export class WorldRenderer {
     }
     this.skyMaterial.dispose();
     this.particleMat.dispose();
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+    });
+    this.maps.dispose();
+    this.pipeline.dispose();
     this.renderer.dispose();
   }
 
   private applyQualityPreset(tier: PerformanceTier): void {
     const preset = getQualityPreset(tier);
-    this.currentRenderScale = preset.renderScale;
     this.resize(this.viewportWidth, this.viewportHeight);
 
     updateOutlineMaterials(
@@ -821,7 +753,6 @@ export class WorldRenderer {
       preset.outlineEnabled,
       preset.outlineMaxDistanceMeters,
     );
-    setMaterialsHalftone(this.toonMaterials, preset.halftoneEnabled, 0.14);
 
     // Oculta meshes de outline dos pools quando outline está desabilitado (economiza draw calls!).
     this.setPoolOutlineVisible(this.lowBarrierPool, preset.outlineEnabled);
@@ -839,7 +770,6 @@ export class WorldRenderer {
       preset.outlineEnabled,
       preset.outlineMaxDistanceMeters,
       preset.blobShadowEnabled,
-      preset.halftoneEnabled,
     );
     this.perfMonitor.resetSamples();
     this.perfMonitor.setCurrentTier(tier);
@@ -879,7 +809,21 @@ export class WorldRenderer {
     capacity: number,
     name: string,
   ): InstancedPair {
+    const facade = name.includes('skyline') || name.includes('building');
+    const ground = name === 'env_rooftops';
+    finishGeometry(
+      geometry,
+      ground
+        ? Finish.Stone
+        : facade
+          ? Finish.Plaster
+          : material === this.coinMat
+            ? Finish.Metal
+            : Finish.Enamel,
+    );
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    mesh.castShadow = !ground && !facade;
+    mesh.receiveShadow = !facade;
     mesh.name = name;
     mesh.frustumCulled = false;
     mesh.count = 0;
@@ -1020,8 +964,7 @@ export class WorldRenderer {
         if (localZ > 12 || localZ < -140) {
           continue;
         }
-        const x =
-          this.laneIndexToX(col.laneIndex) + (col.lateralOffsetMeters ?? 0);
+        const x = this.laneIndexToX(col.laneIndex) + (col.lateralOffsetMeters ?? 0);
         const y = col.yOffsetMeters;
         if (col.kind === 'flow_orb') {
           this.pushInstance(
@@ -1076,15 +1019,7 @@ export class WorldRenderer {
             1,
             pulseScale,
           );
-          this.pushInstance(
-            this.portalArchPool,
-            0,
-            6.15,
-            portalZ,
-            1,
-            pulseScale,
-            pulseScale,
-          );
+          this.pushInstance(this.portalArchPool, 0, 6.15, portalZ, 1, pulseScale, pulseScale);
         }
       }
     }
@@ -1234,14 +1169,31 @@ export class WorldRenderer {
     const isContiguous = maxLane - minLane + 1 === laneCount;
     if (isContiguous && laneCount > 1 && obs.kind === 'high_beam') {
       // Viga aérea única cruzando as faixas contíguas com 2 pilares laterais.
-      const centerX = (this.laneIndexToX(minLane as LaneIndex) + this.laneIndexToX(maxLane as LaneIndex)) * 0.5;
+      const centerX =
+        (this.laneIndexToX(minLane as LaneIndex) + this.laneIndexToX(maxLane as LaneIndex)) * 0.5;
       const spanW = laneCount * this.laneWidthMeters - 0.16;
       const clearance = obs.slideUnderClearanceMeters ?? obs.yOffsetMeters;
       const beamY = clearance + h * 0.5;
       this.pushInstance(this.highBeamPool, centerX, beamY, z, spanW, h, l);
       const legH = clearance + h;
-      this.pushInstance(this.highBeamLegPool, centerX - spanW * 0.48, legH * 0.5, z, 0.22, legH, 0.26);
-      this.pushInstance(this.highBeamLegPool, centerX + spanW * 0.48, legH * 0.5, z, 0.22, legH, 0.26);
+      this.pushInstance(
+        this.highBeamLegPool,
+        centerX - spanW * 0.48,
+        legH * 0.5,
+        z,
+        0.22,
+        legH,
+        0.26,
+      );
+      this.pushInstance(
+        this.highBeamLegPool,
+        centerX + spanW * 0.48,
+        legH * 0.5,
+        z,
+        0.22,
+        legH,
+        0.26,
+      );
       return;
     }
 
@@ -1254,58 +1206,42 @@ export class WorldRenderer {
 
       switch (obs.kind) {
         case 'low_barrier':
-          this.pushInstance(
-            this.lowBarrierPool,
-            x,
-            obs.yOffsetMeters + h * 0.5,
-            z,
-            laneW,
-            h,
-            l,
-          );
+          this.pushInstance(this.lowBarrierPool, x, obs.yOffsetMeters + h * 0.5, z, laneW, h, l);
           break;
         case 'vault_box':
-          this.pushInstance(
-            this.vaultBoxPool,
-            x,
-            obs.yOffsetMeters + h * 0.5,
-            z,
-            laneW,
-            h,
-            l,
-          );
+          this.pushInstance(this.vaultBoxPool, x, obs.yOffsetMeters + h * 0.5, z, laneW, h, l);
           break;
         case 'high_beam': {
           const clearance = obs.slideUnderClearanceMeters ?? Math.max(1.05, obs.yOffsetMeters);
           const beamY = clearance + h * 0.5;
           this.pushInstance(this.highBeamPool, x, beamY, z, laneW + 0.12, h, l);
           const legH = clearance + h;
-          this.pushInstance(this.highBeamLegPool, x - laneW * 0.49, legH * 0.5, z, 0.18, legH, 0.24);
-          this.pushInstance(this.highBeamLegPool, x + laneW * 0.49, legH * 0.5, z, 0.18, legH, 0.24);
+          this.pushInstance(
+            this.highBeamLegPool,
+            x - laneW * 0.49,
+            legH * 0.5,
+            z,
+            0.18,
+            legH,
+            0.24,
+          );
+          this.pushInstance(
+            this.highBeamLegPool,
+            x + laneW * 0.49,
+            legH * 0.5,
+            z,
+            0.18,
+            legH,
+            0.24,
+          );
           break;
         }
         case 'ramp':
-          this.pushInstance(
-            this.rampPool,
-            x,
-            obs.yOffsetMeters + h * 0.5,
-            z,
-            laneW,
-            h,
-            l,
-          );
+          this.pushInstance(this.rampPool, x, obs.yOffsetMeters + h * 0.5, z, laneW, h, l);
           break;
         case 'full_wall':
         default:
-          this.pushInstance(
-            this.fullWallPool,
-            x,
-            obs.yOffsetMeters + h * 0.5,
-            z,
-            laneW,
-            h,
-            l,
-          );
+          this.pushInstance(this.fullWallPool, x, obs.yOffsetMeters + h * 0.5, z, laneW, h, l);
           break;
       }
     }
@@ -1397,9 +1333,12 @@ export class WorldRenderer {
     return (lane - 1) * this.laneWidthMeters;
   }
 
-  private trackToon(options: Parameters<typeof createToonMaterial>[0]): ToonShaderMaterial {
-    const mat = createToonMaterial(options);
-    this.toonMaterials.push(mat);
+  private surface(options: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+    const mat = this.maps.apply(
+      new THREE.MeshStandardMaterial(options.map ? { ...options, color: 0xf5f4f2 } : options),
+      0.25,
+    );
+    this.surfaces.push(mat);
     return mat;
   }
 
@@ -1430,28 +1369,22 @@ function createRampGeometry(): THREE.BufferGeometry {
   // Frente baixa em +Z (de onde o jogador vem), topo alto em -Z (para onde o jogador vai).
   const vertices = new Float32Array([
     // Face inclinada superior
-    -0.5, -0.5, 0.5,   0.5, -0.5, 0.5,   0.5, 0.5, -0.5,
-    -0.5, -0.5, 0.5,   0.5, 0.5, -0.5,  -0.5, 0.5, -0.5,
+    -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5, 0.5, 0.5, 0.5, -0.5, -0.5, 0.5,
+    -0.5,
     // Traseira vertical (-Z)
-     0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5,
-     0.5, -0.5, -0.5, -0.5, 0.5, -0.5,   0.5, 0.5, -0.5,
+    0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5,
+    -0.5,
     // Lateral esquerda (-X)
-    -0.5, -0.5, -0.5, -0.5, -0.5, 0.5,  -0.5, 0.5, -0.5,
+    -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5,
     // Lateral direita (+X)
-     0.5, -0.5, 0.5,   0.5, -0.5, -0.5,  0.5, 0.5, -0.5,
+    0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5,
     // Base inferior (-Y)
-    -0.5, -0.5, -0.5,  0.5, -0.5, -0.5,  0.5, -0.5, 0.5,
-    -0.5, -0.5, -0.5,  0.5, -0.5, 0.5,  -0.5, -0.5, 0.5,
+    -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5,
+    0.5,
   ]);
   const uvs = new Float32Array([
-    0, 0,  1, 0,  1, 1,
-    0, 0,  1, 1,  0, 1,
-    0, 0,  1, 0,  1, 1,
-    0, 0,  1, 1,  0, 1,
-    0, 0,  1, 0,  0, 1,
-    0, 0,  1, 0,  1, 1,
-    0, 0,  1, 0,  1, 1,
-    0, 0,  1, 1,  0, 1,
+    0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0,
+    1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1,
   ]);
   geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));

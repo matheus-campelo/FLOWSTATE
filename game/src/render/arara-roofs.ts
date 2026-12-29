@@ -1,0 +1,184 @@
+import { type Batch, chalk, ink, random, red, sun, teal, type V } from './arara-mesh';
+import { EDGE, height, type Hazard, type Roof } from '../modes/parkour/arara-course';
+
+const terracotta = 0xd6704e;
+
+function arrow(b: Batch, x: number, y: number, s: number, w: number, up: boolean) {
+  const sign = up ? 1 : -1;
+  for (const side of [-1, 1]) {
+    b.quad(
+      [x, y + sign * 0.26, s],
+      [x + (side * w) / 2, y - sign * 0.06, s],
+      [x + (side * w) / 2, y - sign * 0.27, s],
+      [x, y + sign * 0.04, s],
+      chalk,
+    );
+  }
+}
+
+export function roof(b: Batch, r: Roof) {
+  const rng = random(1345 + r.from);
+  const l = r.left,
+    h = r.right;
+  const tint =
+    r.kind === 'market'
+      ? 0xe7bb9a
+      : r.kind === 'awning'
+        ? 0xf59242
+        : r.kind === 'ramp'
+          ? 0xf8ba61
+          : 0xffdfa8;
+  const point = (x: number, s: number, offset = 0): V => [x, height(r, s) + offset, s];
+  const paint = (x0: number, x1: number, a: number, z: number, c: number, o = 0.012) =>
+    b.quad(point(x0, a, o), point(x1, a, o), point(x1, z, o), point(x0, z, o), c);
+  for (let a = r.from; a < r.to; a += 2) {
+    const z = Math.min(a + 2, r.to);
+    const net = r.kind === 'awning' && r.from === 65;
+    if (net) {
+      // A rede de resgate deixa passar a vista para o viaduto.
+      paint(l, l + 0.25, a, z, teal);
+      paint(h - 0.25, h, a, z, teal);
+      for (let x = l + 0.15; x < h - 0.04; x += 0.42) paint(x, x + 0.04, a, z, ink);
+      for (let t = a; t < z; t += 0.46) paint(l, h, t, t + 0.05, sun);
+    } else paint(l, h, a, z, tint, 0);
+    for (const side of [l, h]) {
+      b.quad(
+        point(side, a),
+        point(side, z),
+        point(side, z, -0.42),
+        point(side, a, -0.42),
+        terracotta,
+        0.7,
+      );
+      if (!net && r.kind !== 'bridge' && r.kind !== 'market')
+        b.quad(
+          point(side, a, -0.42),
+          point(side, z, -0.42),
+          point(side, z, -10),
+          point(side, a, -10),
+          0xdd946a,
+          0.42,
+        );
+      if (Math.abs(side) === EDGE) {
+        const k = side < 0 ? 1 : -1;
+        paint(side, side + k * 0.22, a, z, 0xfff5d3);
+        paint(side + k * 0.22, side + k * 0.26, a, z, 0xc18c72);
+        paint(side + k * 0.36, side + k * 0.43, a, z, teal);
+      }
+    }
+    if (net) continue;
+    if (r.kind === 'awning') {
+      for (let x = l; x < h; x += 1.1) paint(x, Math.min(h, x + 0.53), a, z, chalk);
+    } else {
+      // Juntas irregulares, cacos de cerâmica e pintura gasta.
+      if (a % 6 < 2) paint(l, h, a, a + 0.024, 0xe3b88b);
+      for (let n = 0; n < 6; n++) {
+        const x = l + (h - l - 0.25) * rng(),
+          s = a + (z - a - 0.08) * rng();
+        paint(x, x + rng() * 0.23, s, s + 0.05 * rng(), n % 2 ? 0xf0c58c : 0xffefcc, 0.008);
+      }
+      if (r.kind === 'ramp') {
+        const x = (l + h) / 2;
+        for (const sign of [-1, 1])
+          b.quad(
+            point(x, z - 0.1, 0.03),
+            point(x + sign * 1.36, z - 0.95, 0.03),
+            point(x + sign * 1.36, z - 1.4, 0.03),
+            point(x, z - 0.55, 0.03),
+            teal,
+          );
+      }
+    }
+  }
+  const first = r.from;
+  if (first > 0) {
+    const deep = r.kind === 'bridge' ? -0.4 : -9;
+    b.quad(
+      point(l, first),
+      point(h, first),
+      point(h, first, deep),
+      point(l, first, deep),
+      0xb57560,
+      0.6,
+    );
+    b.quad(
+      point(l, first, 0.02),
+      point(h, first, 0.02),
+      point(h, first, -0.19),
+      point(l, first, -0.19),
+      chalk,
+    );
+  }
+  if ([131, 179, 281, 297].includes(r.to) && r.kind !== 'ramp') {
+    paint(l, h, r.to - 0.92, r.to, red);
+    for (let x = l; x < h - 0.65; x += 1.1)
+      b.quad(
+        point(x, r.to - 0.92, 0.02),
+        point(x + 0.34, r.to - 0.92, 0.02),
+        point(x + 0.68, r.to, 0.02),
+        point(x + 0.34, r.to, 0.02),
+        chalk,
+      );
+  }
+}
+
+export function hazard(b: Batch, h: Hazard) {
+  const { s, left: l, right: r, depth: d, y } = h,
+    x = (l + r) / 2,
+    w = r - l;
+  if (h.kind === 'vault') {
+    b.box(x, y + 0.37, s, w, 0.74, d, ink);
+    b.box(x, y + 0.44, s, w + 0.04, 0.53, d + 0.02, 0x338bb4);
+    b.box(x, y + 0.82, s, w + 0.08, 0.16, d + 0.08, teal);
+    for (let i = 0; i < 4; i++)
+      b.box(l + 0.35 + i * 0.7, y + 0.93, s, 0.63, 0.09, d - 0.1, 0x89ebe2);
+    arrow(b, x, y + 0.41, s - d / 2 - 0.02, 1.15, true);
+  } else if (h.kind === 'tank') {
+    b.pole([x, 0, s], [x, 3.4, s], w / 2, 0xf45528, w / 2, 14);
+    for (const k of [0.12, 1.7, 3.32])
+      b.pole([x, k - 0.09, s], [x, k + 0.09, s], w / 2 + 0.04, ink, w / 2 + 0.04, 14);
+    b.pole([x, 3.4, s], [x, 3.88, s], w / 2, red, 0.42, 14);
+    b.box(x, 1.55, s - w / 2, w * 0.86, 1.08, 0.22, ink);
+    const dir = x > 0 ? -1 : 1;
+    for (let j = -1; j <= 1; j++)
+      for (const k of [-1, 1]) {
+        const cx = x + j * 0.95,
+          z = s - w / 2 - 0.13;
+        b.quad(
+          [cx + dir * 0.36, 1.55, z],
+          [cx - dir * 0.05, 1.55 + k * 0.43, z],
+          [cx - dir * 0.43, 1.55 + k * 0.43, z],
+          [cx - dir * 0.02, 1.55, z],
+          sun,
+        );
+      }
+  } else if (h.kind === 'hurdle') {
+    b.box(x, 0.51, s, w, 1.02, d, red);
+    b.box(x, 0.96, s, w + 0.04, 0.17, d + 0.05, ink);
+    for (let j = x - 1.4; j <= x + 1.4; j += 1.35) arrow(b, j, 0.53, s - d / 2 - 0.02, 1, true);
+  } else {
+    for (const xx of [l, r]) b.box(xx, y + 1, s, 0.14, 2, 0.22, ink);
+    b.box(x, y + 1.75, s, w, 0.97, d, h.kind === 'pipe' ? red : 0xd63a61);
+    b.box(x, y + 1.29, s, w, 0.16, d + 0.05, ink);
+    if (h.kind === 'awning')
+      for (let i = l; i < r - 0.52; i += 0.85) b.box(i + 0.24, y + 2.24, s, 0.43, 0.07, d, chalk);
+    for (let a = l + 0.7; a < r - 0.35; a += 1.4)
+      arrow(b, a, y + 1.77, s - d / 2 - 0.02, 1.1, false);
+  }
+}
+
+export function arch(b: Batch, s: number) {
+  for (const k of [-1, 1]) {
+    b.box(k * 5.93, 3.5, s, 0.65, 7, 0.7, ink);
+    b.box(k * 5.93, 2, s - 0.1, 0.74, 4, 0.75, teal);
+    for (let i = 0; i < 4; i++) b.box(k * 5.93, 4.2 + i * 0.48, s - 0.4, 0.59, 0.23, 0.15, sun);
+  }
+  b.box(0, 6.45, s, 12.5, 1.3, 0.7, ink);
+  b.box(0, 5.79, s, 12.5, 0.1, 0.76, teal);
+  for (let i = 0; i < 24; i++)
+    for (let j = 0; j < 2; j++) {
+      const color = (i + j) % 2 ? chalk : ink;
+      b.box((i - 11.5) * 0.46, 0.023, s + j * 0.46, 0.46, 0.04, 0.46, color);
+      b.box((i - 11.5) * 0.46, 6.2 + j * 0.46, s - 0.36, 0.46, 0.46, 0.06, color);
+    }
+}

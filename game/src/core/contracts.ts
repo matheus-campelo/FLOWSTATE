@@ -1147,6 +1147,8 @@ export interface IAudioStemSource {
 
 /** Identificadores canônicos de efeitos sonoros (SFX). */
 export type SfxId =
+  | 'train_pass'
+  | 'crowd'
   | 'jump'
   | 'vault'
   | 'slide'

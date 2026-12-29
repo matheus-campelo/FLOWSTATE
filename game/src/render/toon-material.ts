@@ -29,7 +29,7 @@ export const URBAN_PALETTE = {
   /** Laje lateral / corpo de edifício jogável. */
   concreteMid: 0xc2c6db,
   /** Faixa pintada de pista. */
-  laneStripe: 0xffffff,
+  laneStripe: 0xf4f1e9,
   /** Asfalto/pista contrastante para faixas laterais. */
   rooftopDeck: 0x525075,
 
@@ -73,258 +73,6 @@ export type ToonTextureKind =
   | 'portal_stripe'
   | 'coin_face';
 
-export interface ToonMaterialOptions {
-  /** Cor base chapada (hex ou `THREE.ColorRepresentation`). */
-  readonly color: THREE.ColorRepresentation;
-  /** Cor da sombra colorida do bioma (padrão índigo `#2B235A`). */
-  readonly shadowColor?: THREE.ColorRepresentation;
-  /** Quantidade de bandas de iluminação cel-shading (2 ou 3; padrão 3). */
-  readonly bands?: 2 | 3;
-  /** Cor do rim light (padrão ciano claro `#8CF0FF`). */
-  readonly rimColor?: THREE.ColorRepresentation;
-  /** Força do rim light `[0..2]` (padrão 0.45). */
-  readonly rimStrength?: number;
-  /** Expoente de foco do rim light (padrão 3.0). */
-  readonly rimPower?: number;
-  /** Cor emissiva opcional (ex.: fone over-ear, moeda, portal, wall-run). */
-  readonly emissiveColor?: THREE.ColorRepresentation;
-  /** Intensidade emissiva inicial (padrão 0). */
-  readonly emissiveStrength?: number;
-  /** Textura pequena (≤256px) para listras/setas/guias. */
-  readonly map?: THREE.Texture | null;
-  /** Modo de composição da textura (`'replace'` preserva cores exatas; `'alpha'` mistura por alpha; `'multiply'` multiplica suavemente). Padrão `'replace'`. */
-  readonly mapBlendMode?: 'replace' | 'alpha' | 'multiply';
-  /** Repetição UV da textura (padrão `(1, 1)`). */
-  readonly uvScale?: readonly [number, number];
-  /** Se verdadeiro, aplica névoa colorida integrada ao shader (padrão `true`). */
-  readonly fogEnabled?: boolean;
-  /** Cor da névoa (padrão `URBAN_PALETTE.fogColor`). */
-  readonly fogColor?: THREE.ColorRepresentation;
-  /** Distância inicial da névoa em metros (padrão 36 m). */
-  readonly fogNear?: number;
-  /** Distância final da névoa em metros (padrão 130 m). */
-  readonly fogFar?: number;
-  /** Intensidade do halftone inline `[0..1]` (padrão 0.16; desligado em presets baixos). */
-  readonly halftoneStrength?: number;
-  /** Lado de renderização (padrão `THREE.FrontSide`). */
-  readonly side?: THREE.Side;
-  /** Transparência opcional (padrão `false`). */
-  readonly transparent?: boolean;
-  /** Opacidade `[0..1]` (padrão 1.0). */
-  readonly opacity?: number;
-}
-
-const DEFAULT_LIGHT_DIR = new THREE.Vector3(0.42, 0.78, 0.46).normalize();
-
-const TOON_VERTEX_SHADER = /* glsl */ `
-uniform vec2 uUvScale;
-
-varying vec3 vWorldNormal;
-varying vec3 vWorldPos;
-varying vec2 vToonUv;
-
-void main() {
-  vToonUv = uv * uUvScale;
-
-  vec4 localPosition = vec4(position, 1.0);
-  vec3 localNormal = normal;
-
-  #ifdef USE_INSTANCING
-    localPosition = instanceMatrix * localPosition;
-    localNormal = mat3(instanceMatrix) * localNormal;
-  #endif
-
-  vec4 worldPosition = modelMatrix * localPosition;
-  vWorldPos = worldPosition.xyz;
-  vWorldNormal = normalize(mat3(modelMatrix) * localNormal);
-
-  gl_Position = projectionMatrix * viewMatrix * worldPosition;
-}
-`;
-
-const TOON_FRAGMENT_SHADER = /* glsl */ `
-uniform vec3 uBaseColor;
-uniform vec3 uShadowColor;
-uniform vec3 uLightDir;
-uniform float uBands;
-uniform vec3 uRimColor;
-uniform float uRimStrength;
-uniform float uRimPower;
-uniform vec3 uEmissiveColor;
-uniform float uEmissiveStrength;
-uniform sampler2D uMap;
-uniform float uUseMap;
-uniform float uMapMode;
-uniform float uFogEnabled;
-uniform vec3 uFogColor;
-uniform float uFogNear;
-uniform float uFogFar;
-uniform float uHalftoneStrength;
-uniform float uOpacity;
-
-varying vec3 vWorldNormal;
-varying vec3 vWorldPos;
-varying vec2 vToonUv;
-
-void main() {
-  vec3 N = normalize(vWorldNormal);
-  vec3 L = normalize(uLightDir);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-
-  vec3 albedo = uBaseColor;
-  if (uUseMap > 0.5) {
-    vec4 tex = texture2D(uMap, vToonUv);
-    if (uMapMode > 1.5) {
-      // 'replace': usa as cores saturadas da textura diretamente (zero canal zerado).
-      albedo = tex.rgb;
-    } else if (uMapMode > 0.5) {
-      // 'alpha': compõe padrão sobre uBaseColor pela máscara alpha.
-      albedo = mix(uBaseColor, tex.rgb, tex.a);
-    } else {
-      // 'multiply': evita preto puro misturando levemente com uBaseColor.
-      albedo = mix(uBaseColor, uBaseColor * tex.rgb, 0.85);
-    }
-  }
-
-  float ndl = dot(N, L) * 0.5 + 0.5;
-  float shade;
-  if (uBands < 2.5) {
-    // 2 bandas Hi-Fi Rush bem nítidas com AA suave contra shimmer.
-    shade = smoothstep(0.46, 0.52, ndl);
-  } else {
-    // 3 bandas: sombra índigo -> mid-tone -> luz chapada saturada.
-    float mid = smoothstep(0.32, 0.37, ndl);
-    float lit = smoothstep(0.66, 0.72, ndl);
-    shade = mix(0.0, 0.56, mid);
-    shade = mix(shade, 1.0, lit);
-  }
-
-  // Sombra colorida (nunca preto puro): mistura albedo com matiz índigo vibrante do bioma.
-  vec3 shadowTint = mix(uShadowColor, albedo * (uShadowColor * 1.65 + vec3(0.08, 0.06, 0.14)), 0.55);
-  shadowTint = max(shadowTint, uShadowColor * 0.65);
-  vec3 color = mix(shadowTint, albedo, shade);
-
-  // Halftone inline sutil apenas em área sombreada (sem pós fullscreen).
-  if (uHalftoneStrength > 0.001 && shade < 0.75) {
-    vec2 cell = fract(gl_FragCoord.xy * 0.16) - 0.5;
-    float dist = length(cell);
-    float dotMask = step(dist, 0.24 * (1.0 - shade));
-    color = mix(color, uShadowColor * 0.88, dotMask * uHalftoneStrength);
-  }
-
-  // Rim light direcionado para cima/lados para destacar silhueta do jogador e obstáculos.
-  float fresnel = 1.0 - max(dot(N, V), 0.0);
-  float rimMask = smoothstep(0.45, 0.82, pow(fresnel, uRimPower));
-  float rimUpBias = clamp(N.y * 0.45 + 0.75, 0.35, 1.15);
-  color += uRimColor * rimMask * uRimStrength * rimUpBias;
-
-  // Emissivo rítmico (fones, moedas, wall-run, portal).
-  color += uEmissiveColor * uEmissiveStrength;
-
-  // Fog colorida urbana integrada (zero custo extra de pós-processamento).
-  if (uFogEnabled > 0.5) {
-    float camDist = length(cameraPosition - vWorldPos);
-    float fogFactor = smoothstep(uFogNear, uFogFar, camDist);
-    color = mix(color, uFogColor, fogFactor);
-  }
-
-  gl_FragColor = vec4(color, uOpacity);
-  #include <colorspace_fragment>
-}
-`;
-
-export interface ToonUniformMap {
-  [uniform: string]: THREE.IUniform<unknown>;
-  uBaseColor: THREE.IUniform<THREE.Color>;
-  uShadowColor: THREE.IUniform<THREE.Color>;
-  uLightDir: THREE.IUniform<THREE.Vector3>;
-  uBands: THREE.IUniform<number>;
-  uRimColor: THREE.IUniform<THREE.Color>;
-  uRimStrength: THREE.IUniform<number>;
-  uRimPower: THREE.IUniform<number>;
-  uEmissiveColor: THREE.IUniform<THREE.Color>;
-  uEmissiveStrength: THREE.IUniform<number>;
-  uMap: THREE.IUniform<THREE.Texture | null>;
-  uUseMap: THREE.IUniform<number>;
-  uMapMode: THREE.IUniform<number>;
-  uUvScale: THREE.IUniform<THREE.Vector2>;
-  uFogEnabled: THREE.IUniform<number>;
-  uFogColor: THREE.IUniform<THREE.Color>;
-  uFogNear: THREE.IUniform<number>;
-  uFogFar: THREE.IUniform<number>;
-  uHalftoneStrength: THREE.IUniform<number>;
-  uOpacity: THREE.IUniform<number>;
-}
-
-export type ToonShaderMaterial = THREE.ShaderMaterial & {
-  uniforms: ToonUniformMap;
-};
-
-const fallbackWhiteTexture = createFallbackDataTexture();
-
-function createFallbackDataTexture(): THREE.DataTexture {
-  const data = new Uint8Array([255, 255, 255, 255]);
-  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/** Cria um `ShaderMaterial` cel-shaded leve compatível com WebGL2/WebGL1 e `InstancedMesh`. */
-export function createToonMaterial(options: ToonMaterialOptions): ToonShaderMaterial {
-  const map = options.map ?? null;
-  const uvScale = options.uvScale ?? [1, 1];
-  const blendMode = options.mapBlendMode ?? 'replace';
-  const mapModeValue = blendMode === 'replace' ? 2 : blendMode === 'alpha' ? 1 : 0;
-  const uniforms: ToonUniformMap = {
-    uBaseColor: { value: new THREE.Color(options.color) },
-    uShadowColor: { value: new THREE.Color(options.shadowColor ?? URBAN_PALETTE.shadowIndigo) },
-    uLightDir: { value: DEFAULT_LIGHT_DIR.clone() },
-    uBands: { value: options.bands ?? 3 },
-    uRimColor: { value: new THREE.Color(options.rimColor ?? 0x8ef2ff) },
-    uRimStrength: { value: options.rimStrength ?? 0.42 },
-    uRimPower: { value: options.rimPower ?? 2.8 },
-    uEmissiveColor: { value: new THREE.Color(options.emissiveColor ?? 0x000000) },
-    uEmissiveStrength: { value: options.emissiveStrength ?? 0 },
-    uMap: { value: map ?? fallbackWhiteTexture },
-    uUseMap: { value: map ? 1 : 0 },
-    uMapMode: { value: mapModeValue },
-    uUvScale: { value: new THREE.Vector2(uvScale[0], uvScale[1]) },
-    uFogEnabled: { value: options.fogEnabled === false ? 0 : 1 },
-    uFogColor: { value: new THREE.Color(options.fogColor ?? URBAN_PALETTE.fogColor) },
-    uFogNear: { value: options.fogNear ?? 38 },
-    uFogFar: { value: options.fogFar ?? 135 },
-    uHalftoneStrength: { value: options.halftoneStrength ?? 0.14 },
-    uOpacity: { value: options.opacity ?? 1 },
-  };
-
-  const material = new THREE.ShaderMaterial({
-    uniforms,
-    vertexShader: TOON_VERTEX_SHADER,
-    fragmentShader: TOON_FRAGMENT_SHADER,
-    side: options.side ?? THREE.FrontSide,
-    transparent: options.transparent ?? false,
-    depthWrite: !(options.transparent ?? false),
-    toneMapped: false,
-  }) as ToonShaderMaterial;
-
-  return material;
-}
-
-/** Atualiza uniform de halftone em lote sem alocar (usado ao trocar preset de qualidade). */
-export function setMaterialsHalftone(
-  materials: readonly ToonShaderMaterial[],
-  enabled: boolean,
-  strength = 0.14,
-): void {
-  const value = enabled ? strength : 0;
-  for (let i = 0; i < materials.length; i += 1) {
-    const mat = materials[i];
-    if (mat) {
-      mat.uniforms.uHalftoneStrength.value = value;
-    }
-  }
-}
-
 /**
  * Gera uma textura Canvas 2D pequena (≤256px) para leitura de obstáculo por
  * geometria + padrão + cor (acessibilidade). Em ambiente sem DOM retorna `null`.
@@ -347,7 +95,7 @@ export function createCueTexture(
     return null;
   }
 
-  ctx.fillStyle = bgHex ?? '#FFFFFF';
+  ctx.fillStyle = bgHex ?? '#F4F1E9';
   ctx.fillRect(0, 0, size, size);
 
   switch (kind) {
@@ -358,10 +106,10 @@ export function createCueTexture(
       drawChevrons(ctx, size, 'up', bgHex ?? '#FF2E4D', '#342A6E', '#FFF4A3');
       break;
     case 'arrows_down':
-      drawChevrons(ctx, size, 'down', bgHex ?? '#FF2E4D', '#342A6E', '#FFFFFF');
+      drawChevrons(ctx, size, 'down', bgHex ?? '#FF2E4D', '#342A6E', '#F4F1E9');
       break;
     case 'chevron_side':
-      drawChevrons(ctx, size, 'right', bgHex ?? '#00E5B0', '#2B235A', '#FFFFFF');
+      drawChevrons(ctx, size, 'right', bgHex ?? '#00E5B0', '#2B235A', '#F4F1E9');
       break;
     case 'rail_glow':
       drawRailLines(ctx, size);
@@ -412,7 +160,7 @@ function drawHazardStripes(ctx: CanvasRenderingContext2D, s: number, baseHex: st
   ctx.fillStyle = '#FFE14D';
   ctx.fillRect(0, 0, s, s * 0.1);
   ctx.fillRect(0, s * 0.9, s, s * 0.1);
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#F4F1E9';
   ctx.fillRect(0, s * 0.1, s, s * 0.025);
   ctx.fillRect(0, s * 0.875, s, s * 0.025);
 }
@@ -465,7 +213,7 @@ function drawChevrons(
 function drawRailLines(ctx: CanvasRenderingContext2D, s: number): void {
   ctx.fillStyle = '#00D8FF';
   ctx.fillRect(0, 0, s, s);
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#F4F1E9';
   ctx.fillRect(0, s * 0.2, s, s * 0.18);
   ctx.fillRect(0, s * 0.62, s, s * 0.18);
 }
@@ -480,7 +228,7 @@ function drawRooftopLanes(ctx: CanvasRenderingContext2D, s: number): void {
   ctx.fillRect(0, 0, s, s * 0.5);
 
   // Linhas divisórias das 3 faixas (1/3 e 2/3 da largura).
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#F4F1E9';
   const lane1 = s / 3;
   const lane2 = (s * 2) / 3;
   const dashH = s * 0.34;
@@ -532,7 +280,7 @@ function drawCoinFace(ctx: CanvasRenderingContext2D, s: number): void {
   ctx.fillRect(0, 0, s, s);
   ctx.fillStyle = '#FFA400';
   ctx.fillRect(s * 0.12, s * 0.12, s * 0.76, s * 0.76);
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#F4F1E9';
   ctx.beginPath();
   ctx.moveTo(s * 0.5, s * 0.2);
   ctx.lineTo(s * 0.62, s * 0.42);

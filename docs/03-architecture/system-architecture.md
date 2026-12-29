@@ -1,5 +1,7 @@
 # Arquitetura de Sistemas — FLOWSTATE
 
+> **Experimento do M0** · A [ADR 0002](adr/0002-parkour-rotas-e-disputa.md) documenta a ramificação de entrada para o duelo e a corrida livre. `AraraRace` e `AraraScene` compartilham as superfícies de `AraraCourse`. A HFSM e o streamer por faixas continuam no modo clássico.
+
 Versão 0.4 — 29/12/2026. Decisões são hipóteses com critério de revisão; spike com evidência derruba qualquer uma. Engine: Three.js + Capacitor ([ADR 0001](adr/0001-engine-selection.md) aceita); sistemas abaixo são agnósticos de engine de propósito (critério de escape).
 
 ## 1. Modality State Machine (FSM)
@@ -13,9 +15,10 @@ Física/comportamento por esporte sem acoplar um ao outro: estados `ParkourState
 - **Biome Transition Controller:** pré-carrega o pool da próxima zona durante a atual; chunk de fronteira coreografado (a manobra de troca) sem hitch nem loading.
 
 ## 3. Pipeline visual cartoon (Hi-Fi Rush) em mobile
-- **Toon shader custom** (ShaderMaterial/onBeforeCompile): 2–3 bandas via ramp/step sobre N·L, sombra colorida por zona, sem PBR completo; cor chapada por material/vértice.
+- **Iluminação compartilhada.** O [ADR 0003](adr/0003-iluminacao-pbr.md) registra o caminho do M0. Tanto o duelo quanto a pista clássica usam `RacePipeline`. Cada cena filtra uma única sonda RGBE local em PMREM. O sol acompanha o atleta e a luz hemisférica preenche as sombras.
+- **Materiais.** As malhas sólidas usam `MeshStandardMaterial`. O albedo recebe cor sRGB e as normais usam dados lineares. Na segunda camada de UV, uma tabela ORM guarda oclusão no vermelho, rugosidade no verde e metalicidade no azul. Céu, contorno e decalques de contato têm funções específicas. As geometrias procedurais da cidade compartilham materiais e selecionam o detalhe por distância.
 - **Contorno inverted hull** só em personagem/obstáculos/props de perto, com LOD por distância; alternativa de pós só se o hull estourar draw calls — decidir por medição no M0.
-- Sombra blob/contato ou direcional baixa resolução de borda dura; céu/fundo em bandas + névoa colorida por zona; **pós mínimo** (sem bloom pesado).
+- Oclusão de contato sob os atletas, sombra direcional PCF, névoa exponencial na cor do horizonte e ACES com saída sRGB. O HDR em meia precisão, o antialiasing e o brilho seletivo seguem os [limites por qualidade](mobile-performance.md). A cena de corrida dispensa reflexos dinâmicos e desfoque de velocidade.
 
 ## 4. Meta-game, live ops e A/B
 Estado local primeiro (offline funciona, live ops degrada com graça); **config remota** para tuning de negócio; eventos de analytics com nome/propriedades/pergunta registrados; A/B com atribuição por instalação, amostra mínima e métrica primária declaradas antes.
@@ -31,7 +34,7 @@ src/
 ├── meta/            # missões, moedas, passe, ranking, eventos
 ├── monetization/    # ads, IAP, remove-ads
 ├── analytics/       # eventos, funil, A/B
-├── render/          # toon shader, contorno, céu, presets
+├── render/          # iluminação PBR, contorno, céu, presets
 └── ui/              # HUD, menus, resultado, loja
 ```
 Um dono por sistema; comunicação por eventos/contratos tipados. Se o critério de escape da ADR 0001 disparar (migração para Unity), a estrutura equivalente vive em `game/` e este doc é atualizado no mesmo PR.
