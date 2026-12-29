@@ -1,0 +1,10 @@
+# Dependências e saída de build web
+node_modules/
+dist/
+coverage/
+
+# Artefatos locais de QA visual / benchmark (não versionados no Git)
+qa-artifacts/
+
+# Nota: os projetos nativos `android/` e `ios/` gerados pelo Capacitor não são
+# ignorados aqui para permitir versionamento controlado dos arquivos essenciais.

@@ -1,0 +1,100 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/m*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build & Publish HTTPS Preview
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: game/package-lock.json
+
+      - name: Compute deploy target and BASE_PATH
+        id: target
+        run: |
+          BRANCH_NAME="${GITHUB_REF_NAME}"
+          if [ "$BRANCH_NAME" = "main" ]; then
+            echo "is_main=true" >> "$GITHUB_OUTPUT"
+            echo "base_path=/FLOWSTATE/" >> "$GITHUB_OUTPUT"
+            echo "slug=main" >> "$GITHUB_OUTPUT"
+            echo "url=https://matheus-campelo.github.io/FLOWSTATE/" >> "$GITHUB_OUTPUT"
+          else
+            SLUG="$(echo "$BRANCH_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
+            echo "is_main=false" >> "$GITHUB_OUTPUT"
+            echo "base_path=/FLOWSTATE/preview/${SLUG}/" >> "$GITHUB_OUTPUT"
+            echo "slug=${SLUG}" >> "$GITHUB_OUTPUT"
+            echo "url=https://matheus-campelo.github.io/FLOWSTATE/preview/${SLUG}/" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        working-directory: game
+        run: npm ci
+
+      - name: Build web bundle
+        working-directory: game
+        env:
+          BASE_PATH: ${{ steps.target.outputs.base_path }}
+        run: npm run build
+
+      - name: Publish to gh-pages branch (preserving other previews)
+        env:
+          IS_MAIN: ${{ steps.target.outputs.is_main }}
+          SLUG: ${{ steps.target.outputs.slug }}
+          PREVIEW_URL: ${{ steps.target.outputs.url }}
+        run: |
+          WORK_DIR="$(mktemp -d)"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "$WORK_DIR"
+          else
+            git init -b gh-pages "$WORK_DIR"
+            git -C "$WORK_DIR" remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          fi
+
+          touch "$WORK_DIR/.nojekyll"
+
+          if [ "$IS_MAIN" = "true" ]; then
+            # Replace root files while preserving preview/ subfolders from active feat/m* branches.
+            find "$WORK_DIR" -mindepth 1 -maxdepth 1 ! -name '.git' ! -name 'preview' ! -name '.nojekyll' -exec rm -rf {} +
+            cp -R game/dist/. "$WORK_DIR/"
+          else
+            mkdir -p "$WORK_DIR/preview/$SLUG"
+            find "$WORK_DIR/preview/$SLUG" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+            cp -R game/dist/. "$WORK_DIR/preview/$SLUG/"
+          fi
+
+          git -C "$WORK_DIR" config user.name "github-actions[bot]"
+          git -C "$WORK_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$WORK_DIR" add -A
+
+          if git -C "$WORK_DIR" diff --cached --quiet; then
+            echo "No changes to publish."
+          else
+            git -C "$WORK_DIR" commit -m "deploy: ${GITHUB_REF_NAME} (${GITHUB_SHA::7})"
+            git -C "$WORK_DIR" push origin HEAD:gh-pages
+          fi
+
+          echo "### GitHub Pages Preview" >> "$GITHUB_STEP_SUMMARY"
+          echo "URL: ${PREVIEW_URL}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Branch: \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA::7}\`)" >> "$GITHUB_STEP_SUMMARY"
+          rm -rf "$WORK_DIR"
