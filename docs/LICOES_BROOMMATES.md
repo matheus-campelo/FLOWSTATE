@@ -4,7 +4,7 @@ Versão 0.1 — 29/12/2026. O BROOMMATES (co-op extraction em Godot, M3 jogável
 
 ## O que transfere (e vira regra aqui)
 
-1. **Gate de diversão cedo, humano e com critério escrito.** No BROOMMATES, o playtest de 24/12 ("não há diversão real em dividir a vassoura") valeu mais que meses de sistema. Aqui: cada modo prova diversão em caixa cinza com gente de fora antes de ganhar arte ou conteúdo.
+1. **Gate de diversão cedo, humano e com critério escrito.** No BROOMMATES, o playtest de 24/12 ("não há diversão real em dividir a vassoura") valeu mais que meses de sistema. Aqui: cada zona prova diversão em caixa cinza com gente de fora antes de ganhar arte ou conteúdo.
 2. **Direção de arte travada antes de modelar.** O mago virou "gnomo fofo" porque "toy" foi otimizado sem o "doidinho" — brief errado iterado 20 vezes continua errado. Aqui: referência visual aprovada pelo Matheus por zona/modo antes de produzir asset.
 3. **Nota honesta, sem inflar.** Swarm se autoavaliou 7,5–8,0; auditoria independente deu ~5,7; revisores deram 4,1–5,8 por família. Aqui: revisor independente em entrega visual, defeito residual declarado, ninguém declara vencedor abaixo da barra.
 4. **Print antes/depois e close-up de junção.** "Olhos desencaixados e partes descoladas" só apareceu porque o Matheus olhou. Aqui: toda entrega visual com prints nas mesmas câmeras + close-ups, olhados por quem entrega.
@@ -19,8 +19,8 @@ Versão 0.1 — 29/12/2026. O BROOMMATES (co-op extraction em Godot, M3 jogável
 
 ## O que NÃO transfere
 
-- **Estética claymation tátil** — é a identidade do BROOMMATES; o FLOWSTATE é realista atmosférico. Não misturar.
-- **Godot/Forward+ e seu pipeline** — aqui é Three.js/WebGPU no navegador, com teto e ferramentas diferentes.
-- **Friendslop co-op e extraction loop** — FLOWSTATE é fluxo solo primeiro; multiplayer é futuro condicionado a tração.
-- **Escala de mundo por ilhas/módulos** — aqui o mundo é um vale contínuo com streaming; o problema técnico é outro.
-- **Preço/posicionamento Steam US$ 7,99** — web primeiro muda distribuição e monetização; decisão só pós-M2.
+- **Estética claymation tátil** — é a identidade do BROOMMATES; o FLOWSTATE é cartoon gráfico estilo Hi-Fi Rush. Não misturar.
+- **Godot/Forward+ e seu pipeline** — aqui é Three.js + Capacitor no celular, com teto e ferramentas diferentes.
+- **Friendslop co-op e extraction loop** — FLOWSTATE é runner solo mobile; social é ranking/evento, não co-op.
+- **Escala de mundo por ilhas/módulos** — aqui a pista é infinita por chunks procedurais; o problema técnico é feel/performance mobile.
+- **Preço/posicionamento Steam US$ 7,99** — mobile free-to-play (rewarded ads + IAP cosmético, sem pay-to-win); quem decide é retenção/CPI no soft launch.

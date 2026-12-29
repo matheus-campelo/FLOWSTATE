@@ -1,56 +1,49 @@
 # Direção de Arte — FLOWSTATE
 
-Versão 0.1 — 29/12/2026. Ambição declarada pelo Matheus: **gráficos realistas nível AAA**. Este documento separa o que isso significa de verdade no navegador do que é marketing — porque no BROOMMATES a gente aprendeu que direção travada antes de produzir é o que separa 5,5/10 de jogo de verdade.
+Versão 0.3 — 29/12/2026. **Correção do Matheus (29/12/2026): "visualmente tem que ser cartunesco igual hifi"** — referência **Hi-Fi Rush**. Isso **substitui** o realista premium das versões anteriores: realismo sai do escopo. Cartoon estilizado, além de identidade, é vantagem técnica no celular: roda mais leve, lê melhor em tela pequena, em velocidade e em clip de 15s.
 
-## 1. O teto real do realismo em Three.js (honestidade)
+## 1. A linguagem: cartoon com energia rítmica
 
-**O que AAA nativo tem e a web não entrega igual:**
-- Equipes de arte de centenas de pessoas, fotogrametria proprietária em escala, engines com décadas de otimização (Decima, Snowdrop), acesso total à GPU e ao disco.
-- Ray tracing completo, volumetria densa, mundos de dezenas de km² com detalhe de perto em tudo.
+- **Cel shading / toon:** luz em bandas chapadas (2–3 degraus), sombra colorida (nunca preto puro — sombra azul/roxa conforme a zona), sem gradiente fotográfico.
+- **Contornos:** outline escuro e expressivo em personagem, obstáculos e props de perto (inverted hull ou pós-processamento — custo avaliado em `ARQUITETURA.md`); espessura legível em tela pequena sem virar sujeira em velocidade.
+- **Cores saturadas chapadas:** paleta gráfica, contraste alto, cor de identidade por zona. Saturação alta sempre foi regra do Matheus — aqui ela é a linguagem inteira.
+- **Formas exageradas:** proporções chunky, silhuetas grandes e legíveis, props com "personagem" (prancha, skate e obstáculos com forma própria, não caixa genérica).
+- **Energia rítmica:** o mundo pulsa com o flow — squash & stretch no personagem, impacto com linhas de ação e onomatopeia gráfica discreta (manobra/transição), partículas gráficas (estrelas, faíscas chapadas), câmera com punch em transição. Música/ritmo como camada de feel (sem virar jogo de ritmo obrigatório).
+- **UI como quadrinhos:** tipografia bold, balões e selos de manobra, HUD mínimo e gráfico — a tela de resultado é um pôster, não uma planilha.
 
-**O que a web entrega de verdade, com técnica:**
-- PBR de qualidade, HDRI, sombras em cascata, pós-processamento moderno (ACES, GTAO, TAA, bloom) — um still bem composto pode parecer "AAA" em screenshot.
-- Fotogrametria CC0 de alta qualidade (Poly Haven e similares) para props, rochas, vegetação e HDRI.
-- WebGPU compute para água, neve, partículas e nuvens em escala que WebGL2 não alcança.
-- Direção de arte forte compensando força bruta: hora dourada, neblina atmosférica, paleta controlada e composição fazem mais pelo "realismo percebido" que triângulo a mais.
+Referência-mestra: **Hi-Fi Rush** (cel shading, contorno, cor, ritmo). Apoio: *Jet Set Radio* (atitude e cor urbana), *Alto's Odyssey* (paleta que muda e emociona), *Subway Surfers* (leitura instantânea), *Descenders* (câmera que vende velocidade). Contraste com o BROOMMATES: lá claymation tátil; aqui cartoon gráfico chapado — saturação é o ponto comum, linguagem não se mistura.
 
-**Tradução honesta da meta:** não é "igual ao Riders Republic". É **o jogo web mais bonito que conseguirmos provar em print e em movimento a 60 fps**, com realismo como linguagem (materiais, luz, atmosfera) e legibilidade de gameplay acima de fotorrealismo. Quem prometer mais que isso está vendendo fumaça — e nota inflada a gente não faz mais.
+## 2. Por que cartoon ganha no mobile (honestidade técnica)
 
-## 2. Referências (e o que pegar de cada uma)
+- **Performance:** toon shader é barato (sem PBR completo, sem textura pesada); sobra orçamento para 60 fps em aparelho médio e app menor — os dois fatores que mais pesam em retenção e CPI.
+- **Leitura:** obstáculo, perigo e recompensa leem por silhueta + cor chapada em tela pequena e a 60 km/h; realismo lavado some no celular.
+- **Clip/loja:** thumbnail e vídeo de 15s com cor saturada e contorno param o dedo no feed; é o criativo pronto.
+- **Produção:** asset estilizado perdoa low-poly e textura simples; iteração de zona/cosmético fica rápida para live ops.
+- **Risco nomeado:** cartoon mal executado vira "jogo genérico de anúncio". A barra é Hi-Fi Rush: contorno limpo, paleta disciplinada, animação com squash & stretch de verdade — não filtro toon jogado sobre modelo qualquer.
 
-| Referência | Pegar | Não pegar |
+## 3. Linguagem por zona
+
+| Zona | Paleta/luz | Assinatura visual |
 |---|---|---|
-| **Riders Republic** | Mundo multi-esporte contínuo, energia, leitura de linha | Escala e orçamento de produção |
-| **Steep** | Montanha, neve, sensação de altitude e vento | UI e estrutura de eventos |
-| **Mirror's Edge** | Legibilidade de parkour: caminho lê pela cor/luz | Estética limpa demais para o nosso mundo vivo |
-| **Descenders** | Flow, velocidade, câmera que vende o movimento | Visual procedural simples |
-| **Session** | Peso do skate, som e contato com o chão | Simulação hardcore de dois analógicos |
+| Parkour (cidade) | Céu ciano chapado, prédios em blocos de cor, grafite | Telhados legíveis, perigo em vermelho/laranja saturado |
+| Skate (ladeira/orla) | Pôr do sol rosa/laranja em bandas, palmeiras silhueta | Corrimão destacado, sombra longa roxa |
+| Surf (arrebentação) | Turquesa chapado, espuma branca gráfica, sol disco | Parede da onda como forma gráfica, spray em gotas cartoon |
+| Snowboard (montanha) | Branco azulado, céu índigo, pinheiros verde-escuro chapado | Spray de powder em nuvens gráficas, bandeiras saturadas |
 
-Contraste consciente: o BROOMMATES é claymation tátil saturado; o FLOWSTATE é o oposto — realista, atmosférico, luz natural. Não misturar as linguagens.
+A troca de paleta **é** o aviso de transição. Cada zona tem look aprovado em print (cena-régua) antes de produzir asset em massa.
 
-## 3. Linguagem visual
+## 4. Personagem e cosméticos
 
-- **Luz natural como protagonista:** sol baixo e quente por padrão, céu com nuvens reais, neblina de distância que cria profundidade (e esconde LOD — técnica clássica e honesta).
-- **Paleta por zona:** montanha fria e azulada; cidade quente de concreto, vidro e grafite; costa turquesa e areia clara. A transição de paleta ensina o jogador onde ele está sem mapa.
-- **Saturação alta onde importa** (correção permanente do Matheus): cor de identidade e elementos jogáveis saturados e legíveis; realismo não é sinônimo de cinza lavado. Linha jogável, perigo e objetivo leem em velocidade.
-- **Materiais com história:** concreto manchado, metal oxidado, madeira gasta pelo sal, neve suja perto da vila. Mundo vivido, não showroom.
-- **Clima e dia/noite como direção de arte viva:** chuva na cidade (reflexo no asfalto), pôr do sol no surf, nevasca na montanha. Cada condição é um "look" aprovado em print antes de virar sistema.
+Silhueta grande e expressiva, visto de costas/3-4: roupa, cabelo e equipamento são identidade e produto cosmético — precisam ler em movimento e em thumbnail. Animação com squash & stretch, antecipação e overshoot (princípios clássicos de cartoon) + procedural leve (inclinação no carving, braços de equilíbrio). Queda é comédia gráfica: estrelas girando, pose exagerada, sem ragdoll caro.
 
-## 4. Assets: fotogrametria e CC0
+## 5. Assets e licenças
 
-- Fontes primárias: **Poly Haven** (CC0: HDRI, texturas, modelos), **ambientCG** (CC0: PBR), modelos CC0/CC-BY registrados um a um.
-- Fotogrametria própria futura (celular + processamento) para props de identidade local, se o projeto provar tração.
-- Regra herdada: **licença registrada antes de entrar no repo** (`docs/DEPENDENCIES.md`), só CC0/CC-BY comercial ou arte própria/IA modificada com proveniência declarada. Nada de asset "achei no Google".
-- Asset cru nunca entra direto: retopo/LOD, textura KTX2, escala e pivô padronizados, print de aprovação no Golden Corner do projeto (cena-régua de luz/material).
+Estilizado próprio é o caminho principal (forma exagerada não se compra em banco fotográfico). CC0/CC-BY só como base retrabalhada para a linguagem, registrado em `docs/DEPENDENCIES.md`. GLB leve (meshopt), textura chapada pequena ou cor por vértice/material, LOD e pooling para o orçamento de `ARQUITETURA.md`. Asset cru não entra: forma, contorno e paleta conferidos na cena-régua da zona.
 
-## 5. Iluminação e clima dinâmico
+## 6. QA visual
 
-Um único estado de mundo (hora, sol, nuvens, vento, maré, swell, neve) alimenta céu, luz, mar, neve e gameplay. Looks aprovados por condição: manhã clara, hora dourada, nublado, chuva, nevasca, noite com iluminação urbana. Cada look é um preset com print de referência; sistema novo não quebra look aprovado sem revisão.
-
-## 6. QA visual (como não repetir o erro do mago fofo)
-
-1. **Referência aprovada antes de produzir** — imagem-alvo por zona/modo, aprovada pelo Matheus.
-2. **Print antes/depois em toda entrega visual**, mesmas câmeras, olhado por quem entrega.
-3. **Close-up de junção** — onde peças se encontram é onde o olho pega o defeito (olho desencaixado, parte descolada: nunca mais).
-4. **Revisor independente** com nota honesta vs. referência; abaixo da barra se declara, não se maquia.
-5. **Teste em movimento e em velocidade** — still bonito que quebra a 60 km/h não serve; legibilidade em thumbnail e em descida é critério.
+1. Referência aprovada pelo Matheus por zona antes de produzir (quadro de Hi-Fi Rush + paleta da zona lado a lado).
+2. Print antes/depois nas mesmas câmeras + close-up de junção/contorno, olhado por quem entrega.
+3. Revisor independente com nota honesta vs. referência; "cartoon genérico" é reprovação declarada.
+4. **Teste no celular, em velocidade e em thumbnail:** contorno e cor têm que ler em tela pequena a 60 km/h.
+5. **Teste do clip:** 15s com transição vendem sem narração — se não vende, direção ou câmera estão erradas.

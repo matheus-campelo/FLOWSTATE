@@ -1,51 +1,51 @@
 # Roadmap — FLOWSTATE
 
-Versão 0.1 — 29/12/2026. Marcos sequenciais, **um de cada vez** (lição da VM saturada no BROOMMATES). Cada marco termina em gate humano de diversão com critério de matar/pivotar escrito antes de começar. Sem gate aprovado, o próximo marco não nasce.
+Versão 0.2 — 29/12/2026 (pivot mobile). Marcos sequenciais, **um de cada vez** (lição da VM saturada). Gate humano de feel nos marcos iniciais; **gate por métrica** do M3 em diante. Critério de matar/pivotar escrito antes de cada marco. Sem gate aprovado, o próximo marco não nasce.
 
-## M0 — Protótipo de movimento parkour
+## M0 — Protótipo parkour jogável no celular
 
-**Escopo:** uma quadra vertical (prédios, telhados, becos) em caixa cinza com luz decente; correr, saltar, escalar, vault, slide, rolamento; câmera terceira pessoa; spike Rapier vs. controller custom; presets de qualidade e orçamento de performance medidos desde aqui; CI + testes desde o primeiro commit.
+**Escopo:** zona parkour em caixa cinza com luz decente, rodando via Capacitor **em aparelho médio real** (não só navegador): swipe/tap/hold, chunks infinitos, velocidade crescente, morte justa, presets de qualidade, orçamento de performance medido, CI + testes desde o primeiro commit.
 
-**Gate de diversão:** 5 pessoas de fora jogam 10 min sem tutorial longo. Passa se ≥3 encadeiam uma linha de telhados sem instrução e pedem para continuar.
-**Matar/pivotar:** se o movimento não diverte em caixa cinza após 2 iterações de tuning, pivotar controle/câmera antes de qualquer outro sistema. Sem parkour divertido, não há FLOWSTATE.
+**Gate de feel:** 5 pessoas de fora jogam no celular sem tutorial. Passa se ≥3 entendem em 5s, morrem achando justo e pedem "de novo" — e o orçamento técnico fecha (60 fps p95, abertura ≤5s).
+**Matar/pivotar:** feel ou performance não fecham após 2 iterações de tuning → aciona o critério de troca de rota (Unity) de [ARQUITETURA.md](ARQUITETURA.md) antes de gastar mais. Sem feel no M0, não há FLOWSTATE.
 
-## M1 — Skate na mesma cidade
+## M1 — Skate + primeira transição
 
-**Escopo:** skate na quadra do M0 expandida (ladeira, skatepark natural); montar/desmontar em movimento; ollie, grind, slide, manual; transição parkour↔skate pontuando Flow.
+**Escopo:** zona skate (ladeira, grind, ollie com hold, manobra no ar) e a transição parkour→skate coreografada pontuando Flow. Primeiro look de cidade aprovado em print.
 
-**Gate:** jogadores alternam de modo por vontade própria durante a sessão e a transição não quebra o fluxo (observado, não perguntado).
-**Matar/pivotar:** se skate for só "parkour mais rápido", redesenhar sensação ou cortar o modo e fortalecer o parkour.
+**Gate:** jogadores percebem a troca de esporte como momento bom (observado: reação/clip), sem confusão de controle.
+**Matar/pivotar:** se a transição confunde ou quebra o fluxo após tuning, redesenhar a fronteira antes de adicionar zonas — ela é o diferencial, não enfeite.
 
-## M2 — Costa e surf
+## M2 — Surf + snowboard (as 4 zonas)
 
-**Escopo:** praia, píer e mar com ondas de Gerstner jogáveis (mesma função GPU/CPU), sets, vento/marés básicos; prancha com flutuação e carving; transição skate/parkour→surf pelo píer; primeiro look "hora dourada" aprovado em print.
+**Escopo:** surf (parede de onda, tubo, cutback) e snowboard (carving, powder/gelo, spray); ciclo completo de zonas alternando; looks das 4 zonas aprovados; **clip de 15s** de gameplay real com transição produzido como entregável do marco.
 
-**Gate:** jogador de fora pega uma onda, desce a parede e faz uma curva sem instrução em ≤5 tentativas — e quer pegar outra.
-**Matar/pivotar:** onda que não empurra não é surf. Se após tuning sério a sensação não vier, pivotar para wake/kite ou reduzir surf a modo secundário declarado.
+**Gate:** corrida completa de 2–3 min sem tédio com gente de fora + clip que estranhos entendem e acham bonito sem narração.
+**Matar/pivotar:** zona que não diverte isolada é refeita ou cortada (3 zonas excelentes > 4 medíocres). Clip que não vende = problema de câmera/direção, resolver aqui, não no marketing.
 
-## M3 — Montanha e snowboard
+## M3 — Meta-game, monetização e analytics
 
-**Escopo:** montanha com neve dinâmica (powder/gelo, rastro, spray), vila na base, teleférico jogável; descida completa montanha→vila→cidade sem loading (streaming provado em movimento).
+**Escopo:** missões diárias/semanais, moedas/Flow, cosméticos e loja, rewarded ads + interstitial parcimonioso + IAP (cosmético, remove-ads, passe leve), ranking, config remota, analytics de funil/retenção, A/B ligado. Teste fechado com usuários reais (centenas).
 
-**Gate:** descida completa sem hitch perceptível e sem tédio (sessão observada); jogadores escolhem descer de novo por outra linha.
-**Matar/pivotar:** se o streaming não segurar o fluxo, reduzir escala do vale antes de reduzir qualidade do movimento.
+**Gate por métrica (teste fechado):** D1 ≥ 35%, sessões/dia ≥ 3, crash-free ≥ 99,5%, primeira sessão sem abandono massivo no funil.
+**Matar/pivotar:** D1 < 30% após iterações declaradas de onboarding/dificuldade → pivotar loop ou matar antes de gastar com aquisição. Anúncio que derruba retenção é reduzido, não defendido.
 
-## M4 — Mundo conectado e dinâmico
+## M4 — Soft launch
 
-**Escopo:** vale completo (~2×2 km denso), 3 zonas ligadas, clima/dia-noite/marés funcionando como sistema, progressão de Flow/equipamentos, desafios, cosméticos básicos, polimento visual por zona contra referências aprovadas.
+**Escopo:** lançamento em mercados-teste (ex.: Brasil + 2–3 países de CPI barato), ASO completo (ícone, screenshots, vídeo, keywords — ver [MERCADO_ASO.md](MERCADO_ASO.md)), criativos de anúncio a partir do clip de 15s, aquisição paga pequena e medida, live ops semanal rodando.
 
-**Gate:** sessão de 20 min com gente de fora: encadeia ≥3 modos, entende condições dinâmicas sem explicação e diz que jogaria de novo amanhã.
-**Matar/pivotar:** se o mundo conectado diluir a diversão dos modos isolados, lançar por zonas e conectar depois.
+**Gate por métrica:** D1 ≥ 35%, D7 ≥ 10%, CPI Android ≤ US$ 0,50 nos mercados-teste, LTV projetado > CPI com margem declarada.
+**Escalar/pivotar/matar:** bateu a meta → lançamento global + escala de aquisição e live ops. Perto → iterações de ASO/criativo/onboarding com orçamento teto. Longe → matar ou pivotar gênero/tema reaproveitando a base. Decisão registrada com os números, sem apego.
 
-## Pós-M4 (só com tração provada)
+## Pós-soft-launch (só com tração provada)
 
-Multiplayer (fantasmas → descer junto), desafios semanais, fotogrametria própria, Steam, monetização cosmética. Nada disso entra no escopo antes do M4 passar.
+Eventos sazonais grandes, zonas temáticas novas, personagens, ranking social, passe de temporada completo, parcerias de marca de esporte. Nada disso antes do M4 passar.
 
-## Riscos técnicos ordenados
+## Riscos ordenados
 
-1. **Onda surfável convincente** (geometria + física + sensação) — maior risco de design e técnica; por isso surf é M2, cedo o bastante para pivotar.
-2. **Streaming sem hitch** em mundo contínuo no navegador (memória, GC, compilação de shader) — mitigação: chunks, orçamento por frame, pré-compilação, vale pequeno e denso.
-3. **Sensação de movimento** nos 4 modos com um corpo só — mitigação: máquina de estados por modo, tuning com gate humano, trapaça boa declarada.
-4. **Performance WebGPU vs. fallback WebGL2** — dois caminhos de render para manter; mitigação: presets e features degradáveis por design.
-5. **Escopo de arte realista** — realismo devora tempo; mitigação: CC0/fotogrametria, referência travada, arte final só pós-gate de cada modo.
-6. **Animação procedural convincente** — IK e blends mal feitos quebram o realismo mais que textura fraca; mitigação: orçamento de tempo próprio no M0/M1.
+1. **WebView não entregar feel/60 fps** em aparelho médio — mitigação: M0 no celular + critério de troca de rota escrito.
+2. **Gênero saturado / CPI caro** — runner compete com gigantes; mitigação: hook de transição, clip viral, ASO e criativo desde o M2, soft launch barato antes de escalar.
+3. **Retenção abaixo do benchmark** — mitigação: primeira sessão obsessiva, meta-game e live ops no M3, gate D1 antes de aquisição.
+4. **Quatro zonas medíocres** — mitigação: sequencial com gate por zona; cortar é opção declarada.
+5. **Review das lojas / políticas (ads, privacidade, ATT)** — mitigação: plugins nativos reais, consentimento desde o desenho, nada de "site embrulhado".
+6. **Escopo de arte premium** — mitigação: look por zona travado em print, CC0 seletivo, orçamento de performance como contrato.

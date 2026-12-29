@@ -1,85 +1,104 @@
 # GDD — FLOWSTATE (nome provisório)
 
-Versão 0.1 — 29/12/2026. Documento vivo; decisão fora daqui não aconteceu.
+Versão 0.3 — 29/12/2026 (pivot: mundo aberto → **infinite runner mobile**, decisão do Matheus no mesmo dia). Documento vivo; decisão fora daqui não aconteceu.
 
 ## 1. Visão
 
-Um mundo aberto dinâmico e contínuo onde o jogador transita entre **parkour, skate, surf e snowboard** sem loading, sem menu de troca de modo e sem quebrar o fluxo. A fantasia não é "quatro minijogos": é **uma descida infinita** — a montanha vira rio, o rio vira cidade, a cidade vira praia, a praia vira onda. O terreno manda no esporte; o jogador só mantém o flow.
+Infinite runner para celular (iOS/Android) onde a corrida é uma só e o esporte muda no caminho: **parkour → skate → surf → snowboard → parkour…** em zonas/biomas que se alternam sem loading, sem menu, sem parar. Sessões de **1–3 minutos**, um polegar, hook nos **3 primeiros segundos**: o jogador já nasce correndo e a primeira transição acontece antes de 30 segundos — é ela que vende o jogo no clip, no anúncio e na loja.
 
-Referências de fantasia: *Riders Republic* (mundo multi-esporte), *Steep* (montanha), *Mirror's Edge* (parkour legível), *Descenders* (flow e velocidade), *Session* (skate com peso). Referência de produção: BROOMMATES — gates humanos cedo, nota honesta, escopo que cabe.
+Fantasia: "a corrida que vira quatro esportes". Referências: *Subway Surfers* (estrutura e live ops), *Alto's Odyssey* (flow e paleta), *Temple Run* (leitura de obstáculo), *Rider* (um toque, física), *Snowboard Party* (nicho snowboard mobile). **Visual: cartunesco estilizado estilo Hi-Fi Rush** (correção do Matheus, 29/12/2026 — cel shading, contorno, cor saturada chapada, energia rítmica; realismo fora do escopo), detalhe em [DIRECAO_ARTE.md](DIRECAO_ARTE.md). O que cada um ensina está em [MERCADO_ASO.md](MERCADO_ASO.md).
 
 ## 2. Pilares
 
-1. **O fluxo nunca para.** Toda transição de modo acontece em movimento. Se o jogador precisa parar, abrir menu ou esperar loading, o design falhou.
-2. **O terreno é o nível.** Não há pistas fechadas: a cidade é desenhada para parkour+skate, a costa para surf, a montanha para snowboard — e as fronteiras entre zonas são jogáveis, não paredes.
-3. **Movimento com peso, leitura instantânea.** Física crível o bastante para sentir velocidade e inércia; simples o bastante para o jogador saber em 5 segundos o que fazer. Realismo visual nunca pode custar legibilidade (lição: saturação e leitura primeiro).
-4. **Mundo dinâmico de verdade.** Clima, maré, vento e ciclo dia/noite mudam as condições de jogo (onda maior com vento, neve fofa vs. gelo, rua molhada escorrega), não só o visual.
-5. **Diversão provada em caixa cinza.** Nenhum modo ganha arte final antes de passar no gate de diversão com gente de fora.
+1. **A transição é o jogo.** Trocar de esporte em movimento é o diferencial, o hook do anúncio e o clip viral. Se a transição não for legível e gostosa, somos só mais um runner.
+2. **Um polegar, zero tutorial.** Swipe/tap/hold; o jogador entende jogando nos primeiros 5 segundos. Primeira sessão sem conta, sem menu longo, sem download extra.
+3. **Feel antes de gráfico.** Resposta de touch imediata, 60 fps em aparelho médio, morte justa ("foi minha culpa"). Gráfico premium serve ao feel, nunca o contrário.
+4. **Sessão curta, retorno fácil.** Corrida de 1–3 min, recompensa no fim, motivo claro para voltar amanhã (missão diária, streak, evento).
+5. **Justo por design.** Sem pay-to-win: dinheiro compra cosmético e conveniência, nunca vitória. Anúncio é opt-in (rewarded) sempre que possível.
 
 ## 3. Core loop
 
-**Sessão típica (10–25 min):** spawn no topo (montanha ou telhado) → descida encadeando modos conforme o terreno → manobras e linhas geram **Flow** (moeda de estilo) → Flow desbloqueia rotas, equipamentos e condições (ex.: vento offshore para ondas melhores) → desafios opcionais no caminho (tempo, linha, foto, coleta) → retorno ao topo por teleférico/elevador/vento, já planejando a próxima descida.
+**Corrida (1–3 min):** nasce correndo → desvia, salta, desliza, coleta moedas/Flow → zona muda e o esporte troca em movimento (manobra de transição pontua) → velocidade e densidade de obstáculo sobem → erro encerra (ou revive por rewarded/IAP) → tela de resultado com distância, Flow, missão progredida e botão gigante de **"de novo"**.
 
-Loop de longo prazo: dominar linhas, desbloquear zonas e equipamentos, desafios semanais com condições dinâmicas, e (futuro) descer junto com amigos.
+**Meta loop (dias/semanas):** missões diárias/semanais → moedas e Flow → cosméticos (roupa, pranchas, skates, trilhas) e desbloqueio de personagens → ranking de distância (amigos/global) → eventos sazonais e zonas temáticas (live ops) → passe leve de temporada.
 
-Não há "game over": queda custa Flow e velocidade, nunca progresso. Falha é engraçada e recuperável (pilar herdado do BROOMMATES).
+Progressão nunca trava a corrida: tudo que afeta gameplay é habilidade; desbloqueio é cosmético ou variação lateral (personagem com trade-off, nunca estritamente melhor).
 
-## 4. Os quatro modos e as transições
+## 4. As quatro zonas (biomas que se alternam)
 
-### 4.1 Parkour (cidade vertical)
-Correr, saltar, escalar, wall-run curto, vault, slide, rolamento. Cidade densa de prédios baixos/médios com telhados conectados, becos, escadas, andaimes, fios e rampas naturais. É o modo "a pé" e o conector universal: qualquer modo pode virar parkour ao desmontar.
+A pista é gerada por **chunks** proceduralmente montados; cada zona dura ~20–40s de corrida e a fronteira entre zonas é a transição jogável. Ordem pode variar por corrida/evento; a sequência canônica ensina o jogo:
 
-### 4.2 Skate (cidade + ladeiras)
-Empurrar, ollie, grind, slide, manual, downhill. Compartilha a cidade com o parkour: a mesma ladeira que você desce correndo vira linha de skate. Física com peso (Session como referência de sensação, sem simulação de dois analógicos no MVP).
+### 4.1 Parkour — cidade vertical
+Telhados, becos, andaimes, fios. Swipe lateral troca de faixa/linha, swipe cima salta/vault, swipe baixo slide/rolamento, hold = wall-run curto onde houver parede marcada. É a zona de abertura: a mais legível, ensina os gestos.
 
-### 4.3 Surf (costa e foz)
-Remar, dropar, cavar a parede da onda, tubo, aéreo, cutback. Ondas geradas proceduralmente com conjuntos (sets), vento e maré do sistema dinâmico. A foz do rio cria onda de rio ocasional — ponte jogável entre cidade e mar.
+### 4.2 Skate — ladeira e orla urbana
+Descida com rampas, corrimões (grind automático ao pousar certo), halfpipe lateral. Hold carrega ollie (soltar = salto maior), swipe no ar = manobra (pontua, risco de queda se pousar torto). Velocidade média maior que parkour.
 
-### 4.4 Snowboard (montanha)
-Carving, powder, saltos naturais, halfpipe natural, avalanche cosmética (nunca punitiva). Neve com profundidade variável: powder freia e espirra, gelo acelera e escorrega.
+### 4.3 Surf — arrebentação
+Onda contínua empurrando: o jogador carva na parede da onda (swipe lateral sobe/desce a parede), tap = cutback, hold = tubo (pontos por tempo, risco crescente). Obstáculos: pedras, boias, outros surfistas. A zona mais diferente visualmente — é a estrela do clip.
 
-### 4.5 Transições (o coração do jogo)
-| De → Para | Como acontece em movimento |
+### 4.4 Snowboard — montanha
+Descida com powder (freia, spray), gelo (acelera, escorrega), saltos naturais e árvores/bandeiras como obstáculos. Carving por swipe/hold; manobra no ar igual ao skate (mesma gramática, outra sensação).
+
+### 4.5 Transições (o coração)
+| De → Para | Como acontece |
 |---|---|
-| Snowboard → Parkour/Skate | A neve acaba na vila de montanha; desmonta correndo ou já cai no skate na rua |
-| Parkour → Skate | Joga o skate no chão e monta sem parar (botão contextual) |
-| Skate → Surf | Ladeira termina no píer; salta do skate direto para a prancha na água |
-| Parkour → Surf | Mergulho do píer/pedra na onda que está passando |
-| Surf → Parkour | Onda morre na areia; sai correndo para a orla |
-| Qualquer → Topo | Teleférico, elevador de prédio, vento ascendente (parapente futuro) — viagem jogável, não loading |
+| Parkour → Skate | Ladeira começa; skate já está no chão, monta sem parar |
+| Skate → Surf | Píer no fim da orla; salta do skate para a prancha na onda |
+| Surf → Snowboard | Onda quebra na foz gelada / portal de zona temática (evento) — transição "impossível" assumida como assinatura visual |
+| Snowboard → Parkour | Neve acaba na vila; desmonta correndo pelos telhados |
 
-Regra: **transição é manobra**, pontua Flow quando bem executada. O tutorial ensina transições, não modos isolados.
+Regra: transição bem executada (no timing/janela certa) pontua Flow e mostra o nome da manobra — é o momento screenshot/clip. Transição nunca mata: no pior caso, perde velocidade.
 
-## 5. Mundo dinâmico aberto
+## 5. Controles touch
 
-Três zonas conectadas num vale único e contínuo (sem instância separada):
+| Gesto | Ação geral | Variação por zona |
+|---|---|---|
+| Swipe ←/→ | Trocar de linha / carvar | Surf/snow: inclinação contínua |
+| Swipe ↑ | Saltar | Skate: ollie curto |
+| Swipe ↓ | Slide / descer rápido | Surf: desce a parede |
+| Tap | Ação contextual | Surf: cutback; ar: manobra |
+| Hold | Carregar / sustentar | Ollie maior, tubo, wall-run |
+| Tilt (opcional, desligado por padrão) | Direção fina | Só se teste mostrar ganho; nunca obrigatório |
 
-1. **Montanha (norte, alta):** neve, pinheiros, vila alpina na base, teleférico. Snowboard + parkour na vila.
-2. **Cidade (centro, ladeira até o mar):** vertical, densa, telhados, becos, skateparks naturais, rio cortando até a foz. Parkour + skate.
-3. **Costa (sul):** praia, píer, pedras, mar aberto com sets de ondas, ilha próxima. Surf + parkour costeiro.
+Latência é contrato: input → resposta visual no mesmo frame sempre que possível; buffer de input (gesto um pouco antes do obstáculo ainda conta). Morte injusta por latência é o defeito número um a caçar em teste.
 
-**Dinâmico de verdade:** ciclo dia/noite, clima (sol, nublado, chuva, neve, vento), maré e swell que mudam tamanho/direção das ondas, neve que acumula/derrete por altitude e hora. Condições são comunicadas diegeticamente (bandeiras, céu, som do mar) e por um "boletim" opcional.
+## 6. Dificuldade e justiça
 
-Escala alvo do MVP de mundo (M4): vale de ~2×2 km jogáveis. Menor e denso vence maior e vazio — densidade de linha por metro é a métrica, não quilômetros quadrados.
+Velocidade e densidade sobem por distância/tempo com teto legível; padrões de obstáculo são gerados de biblioteca curada (nunca aleatório puro que cria parede impossível). Toda morte deve ser explicável pelo jogador. Near-miss pontua e celebra — risco calculado é a graça.
 
-## 6. Progressão
+## 7. Monetização (sem pay-to-win)
 
-- **Flow** (estilo): ganho por manobras, linhas limpas e transições; gasto em equipamentos e desbloqueio de rotas/condições.
-- **Equipamentos:** pranchas/skates/tênis com trade-offs reais (velocidade × controle × manobra), nunca só +número.
-- **Zonas e rotas:** atalhos e linhas secretas descobertas explorando; mapa se revela descendo, não comprando.
-- **Desafios:** linhas cronometradas, fotos, coletáveis de risco, desafios semanais com clima fixo.
-- **Cosméticos:** roupa e equipamento — o personagem é visto em terceira pessoa, cosmético tem valor (lição do BROOMMATES).
+- **Rewarded ads (opt-in):** revive, dobra recompensa da corrida, baú grátis, tentativa extra de evento. É a espinha dorsal (no Subway Surfers, anúncios são ~80–85% da receita segundo os fundadores — ver MERCADO_ASO).
+- **Interstitial com parcimônia:** só entre corridas, com frequência limitada e nunca na primeira sessão. A/B testa o custo em retenção.
+- **IAP cosmético:** personagens, roupas, pranchas/skates, trilhas, pacotes de moeda (moeda compra cosmético/conveniência).
+- **Battle pass leve:** trilha grátis generosa + premium cosmético/missões; temporada de 4–6 semanas casada com evento/zona temática.
+- **Remove ads** como IAP único — respeito a quem paga.
 
-## 7. Multiplayer (futuro, fora do MVP)
+Nada que compre distância, velocidade ou invencibilidade permanente. Revive é conveniência limitada por corrida.
 
-Cooperativo/competitivo leve: descer junto, fantasmas de linhas, desafios assíncronos. Só entra depois do M4 e de prova de que o single-player diverte sozinho. Nada de netcode antes do gate de diversão solo.
+## 8. Live ops e retenção
 
-## 8. Monetização (hipótese, não decisão)
+- **Diário:** missão do dia, streak com recompensa crescente, baú por tempo.
+- **Semanal:** evento com zona temática/modificador (noite, chuva, onda gigante, neve fofa), ranking do evento.
+- **Temporada (4–6 sem):** passe leve + cosméticos + zona/variação nova — o motor de retorno e de ASO (update = motivo para a loja destacar).
+- **Testes A/B permanentes:** primeira sessão, frequência de interstitial, preço de passe, dificuldade inicial. Decisão por métrica com amostra mínima declarada, nunca por achismo.
 
-Web primeiro (grátis para jogar, alcance máximo). Se provar tração: cosméticos e passe de temporada; nunca pay-to-win de equipamento. Steam como segundo passo se o desempenho web limitar a ambição. Nenhuma decisão de monetização antes do M2.
+## 9. Metas "banger" traduzidas em número
 
-## 9. Gates go/no-go
+Benchmarks e fontes em [MERCADO_ASO.md](MERCADO_ASO.md). Metas de soft launch para escalar:
 
-Cada marco do [ROADMAP](ROADMAP.md) termina em **gate humano de diversão**: pessoas de fora do projeto jogam sem tutorial longo; critérios objetivos escritos antes (ex.: "3 de 5 jogadores encadeiam uma transição sem instrução e pedem para descer de novo"). Gate reprovado = pivotar o modo ou matar o marco — não "adicionar conteúdo até ficar bom".
+| Métrica | Meta mínima p/ escalar | Excelente |
+|---|---|---|
+| Retenção D1 | ≥ 35% | ≥ 40% |
+| Retenção D7 | ≥ 10% | ≥ 15% |
+| CPI (Android, mercados-teste) | ≤ US$ 0,50 | ≤ US$ 0,30 |
+| Sessões/dia por jogador ativo | ≥ 3 | ≥ 5 |
+| Crash-free | ≥ 99,5% | ≥ 99,9% |
+| Tamanho inicial do app | ≤ 150 MB | ≤ 100 MB |
 
-Riscos de design nomeados desde já: quatro modos medíocres em vez de um excelente (mitigação: ordem M0→M3, cada modo só nasce se o anterior passar); mundo grande e vazio (mitigação: vale pequeno e denso); realismo comendo legibilidade (mitigação: pilar 3 e testes de leitura em thumbnail/velocidade).
+Abaixo da meta mínima após iterações declaradas no ROADMAP: pivotar ou matar — não queimar orçamento de aquisição em jogo que não retém.
+
+## 10. Gates go/no-go
+
+Cada marco do [ROADMAP](ROADMAP.md) termina em gate: humano (feel, com gente de fora) nos marcos iniciais; **por métrica** do M3 em diante. Riscos nomeados: quatro zonas medíocres (mitigação: ordem sequencial, zona só nasce se a anterior passar); WebView não segurar 60 fps/feel (mitigação: critério de troca de rota no M0); runner é gênero saturado (mitigação: transição como hook + clip de 15s + ASO desde o M2).

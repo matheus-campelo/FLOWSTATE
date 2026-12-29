@@ -1,94 +1,94 @@
 # Arquitetura — FLOWSTATE
 
-Versão 0.1 — 29/12/2026. Decisões aqui são hipóteses com dono e critério de revisão; spike técnico pode derrubar qualquer uma com evidência.
+Versão 0.3 — 29/12/2026 (pivot mobile). Decisões são hipóteses com critério de revisão; spike com evidência derruba qualquer uma.
 
-## 1. Stack
+## 1. Rota técnica: avaliação honesta
+
+| Rota | Prós | Contras |
+|---|---|---|
+| **Three.js + Capacitor (WebView)** ✅ recomendada p/ começar | Reaproveita a stack já decidida; um código iOS/Android/web; iteração e A/B rápidos (web build = teste instantâneo); Three.js maduro para o visual alvo | WebView tem teto de performance e latência de touch piores que nativo; risco de rejeição/review mais chato na App Store se parecer "site embrulhado" (mitigável com plugins nativos reais: ads, IAP, haptics, notificações); GC/JIT podem dar hitch |
+| React Native (+ engine 3D) | UI/meta-game nativos bons | 3D de jogo em RN é ecossistema fraco (expo-gl etc.); vira dois mundos (RN + engine) sem ganho no gameplay |
+| **Unity** | Padrão da indústria mobile: performance, ads/IAP/analytics maduros, ASO/builds provados, contratação fácil | Troca de stack e linguagem (C#); build/peso maiores; licença e termos a acompanhar; iteração mais lenta que web |
+| Godot mobile | Grátis, leve, exporta iOS/Android | Ecossistema de ads/IAP/analytics mobile menor; time já saiu do Godot no pivot |
+| PWA empacotada (TWA etc.) | Barata | Lojas tratam pior; iOS praticamente inviável como canal principal |
+
+**Recomendação: Three.js + Capacitor**, com o jogo desenhado para caber no teto da WebView (orçamento abaixo) e plugins nativos para tudo que é loja (ads, IAP, push, haptics, review prompt).
+
+**Critério de troca (escrito antes, vale no M0/M1):** migrar para Unity se, em aparelho médio de referência (ex.: Galaxy A54 / iPhone 12), qualquer um destes falhar após tuning sério:
+- 60 fps estáveis (p95 de frame ≤ 16,7 ms) na zona mais pesada, sem hitch perceptível;
+- latência touch→resposta visual comparável a runner nativo em teste cego de feel;
+- tamanho inicial ≤ 150 MB e abertura até jogar ≤ 5 s;
+- ads/IAP/analytics funcionando sem gambiarra que ameace review das lojas.
+
+Trocar no M1 custa semanas; trocar depois do soft launch custa o projeto. Por isso o M0 roda **no celular desde o primeiro dia** — nada de "otimiza depois".
+
+## 2. Stack
 
 | Camada | Escolha | Por quê |
 |---|---|---|
-| Engine/render | **Three.js** com **WebGPU** primário e **WebGL2** fallback | WebGPU dá compute shaders (água, neve, partículas) e menos overhead de draw call; WebGL2 mantém alcance. Qualidade degrada por preset, nunca quebra |
-| Linguagem | **TypeScript** estrito | Jogo grande sem tipos vira lama em 3 meses |
-| Build | **Vite** | Dev rápido, HMR, build moderno |
-| Testes | **Vitest** (unit) + testes de simulação determinística | CI desde o dia 1 (lição BROOMMATES) |
-| Assets | glTF/GLB + KTX2 (textura comprimida) + meshopt/Draco | Padrão web, streaming viável |
+| Render | **Three.js** (WebGL2; WebGPU onde a WebView suportar, como bônus) | WebGL2 é o denominador comum mobile; feature que só existe em WebGPU não pode ser estrutural |
+| Empacotamento | **Capacitor** | WebView nativa + plugins (ads, IAP, push, haptics) |
+| Linguagem | **TypeScript** estrito | Jogo + meta-game + live ops sem tipos vira lama |
+| Build | **Vite** | Dev rápido; build web serve para teste/A/B |
+| Testes | **Vitest** + simulação determinística | CI desde o dia 1 |
+| Assets | GLB (meshopt) + KTX2 | Tamanho e memória mobile |
+| Analytics | SDK com eventos próprios (funil, retenção, A/B) — fornecedor decide no M3 | Sem métrica não há gate |
+| Ads/IAP | Mediação (ex.: AdMob/equivalente) + IAP nativo via plugin | Rewarded é espinha dorsal da receita |
 
-## 2. Física e character controller
+## 3. Simulação e pista infinita
 
-Decisão mais importante do M0. Opções:
+- **Chunks procedurais:** pista montada de segmentos curados por zona (biblioteca de padrões de obstáculo validados como vencíveis), encadeados com dificuldade crescente; pooling total — zero alocação por frame nos caminhos quentes (GC hitch mata feel e retenção).
+- **Movimento:** controller cinemático custom por zona (parkour/skate/surf/snow são máquinas de estado sobre o mesmo corpo); física de colisão simples e previsível (AABB/cápsula contra obstáculos), sem engine física pesada — runner pede justiça e determinismo, não simulação.
+- **Passo fixo** de simulação desacoplado do render; input com buffer e janela de tolerância declarados.
+- **Transição de zona:** chunk de fronteira coreografado (a manobra de troca) com pré-carga da próxima zona durante a atual — sem hitch, sem loading.
 
-- **Rapier (WASM):** rápido, determinístico, bom suporte a character controller cinemático, raycast e sensores. Custo: integração e peso do WASM; curva de aprendizado.
-- **cannon-es:** simples, JS puro, mas lento e instável para mundo grande e alta velocidade.
-- **Custom (kinematic próprio):** controle total da sensação (parkour/skate pedem muita trapaça boa), sem dependência; custo: colisão robusta em mundo aberto é trabalho sério e fácil de subestimar.
+## 4. Orçamento de performance (contrato)
 
-**Recomendação:** Rapier para colisão/mundo + camada custom de movimento por modo (parkour, skate, surf, snowboard são máquinas de estado sobre o mesmo corpo). Sensação de jogo de esporte é 80% trapaça bem tunada; a física resolve contato, o design resolve diversão. Spike no M0 compara Rapier vs. custom em uma quadra vertical antes de travar.
+Aparelho de referência: médio Android (Galaxy A54 ou equivalente) e iPhone 12. Medido em cena real a cada marco:
 
-Regras: simulação em passo fixo (60 Hz) desacoplada do render; determinismo onde possível (replay/fantasma futuro); CCD ou substeps em alta velocidade para não atravessar parede a 80 km/h.
-
-## 3. Mundo: streaming, chunks e LOD
-
-- Vale dividido em **chunks** (ex.: 128×128 m) com LOD por distância: geometria simplificada, textura menor, props somem por importância.
-- **HLOD/impostores** para cidade distante; instancing agressivo (árvores, prédios, postes, pedras = poucas draw calls).
-- Carregamento assíncrono com orçamento por frame (nunca travar o fluxo — pilar 1); zona atual sempre residente, vizinhas em pré-carga na direção do movimento.
-- Terreno: heightmap com splat por bioma (neve/areia/asfalto/grama) e detalhe procedural próximo; cidade como malhas instanciadas sobre o terreno, não terreno esculpido prédio a prédio.
-- Colisão simplificada separada da malha visual (proxy barato por chunk).
-
-## 4. Água e ondas surfáveis (o sistema mais arriscado)
-
-Surf exige onda que seja **geometria jogável**, não só shader bonito:
-
-- Superfície do oceano: malha com deslocamento por **soma de ondas de Gerstner** (parâmetros vindos do sistema de clima: swell, vento, maré) — a mesma função matemática roda na GPU (visual) e na CPU (física da prancha), garantindo que o que se vê é o que se surfa.
-- Onda "quebrando" perto da costa: perfil assimétrico por profundidade (shoaling simplificado), espuma por curvatura/velocidade no shader.
-- Prancha: flutuação por amostragem de altura/inclinação da superfície em vários pontos; carving por borda; tubo é leitura de geometria, não script.
-- WebGPU compute para espuma/partículas de spray; fallback WebGL2 reduz partículas, não a onda.
-
-Critério de sucesso do M2: jogador pega onda, desce a parede e faz cutback sem instrução — se a onda não "empurra", não há surf, há piscina bonita.
-
-## 5. Neve e terreno de montanha
-
-- Terreno com neve por altitude/inclinação + mapa de profundidade dinâmico (acumula/derrete com clima e hora).
-- Rastro do snowboard: deformação local via render target (compute no WebGPU; textura dinâmica no fallback) com spray de partículas proporcional a velocidade/borda.
-- Powder vs. gelo: atrito e arrasto lidos do mapa de neve — condição de jogo, não só cor.
-
-## 6. Personagem e animação
-
-- Esqueleto único para os 4 modos; animações base (correr, cair, montar) + **procedural por cima**: IK de pés na prancha/skate, inclinação do corpo por aceleração, braços de equilíbrio, olhar para a direção da linha.
-- Transições de modo são estados da máquina de animação com blend — nunca corte seco.
-- Ragdoll leve ou tombo animado na queda (comédia sem custo de simulação total; lição do BROOMMATES).
-
-## 7. Visual realista: pipeline
-
-- **PBR** completo (albedo/normal/roughness/AO), materiais por bioma com variação procedural para não repetir textura.
-- **Iluminação:** sol direcional com sombras em cascata (CSM), **HDRI** para ambiente/reflexos, céu físico ou gradiente com nuvens volumétricas baratas (raymarch de baixa resolução, só WebGPU/preset alto).
-- **Pós:** tonemapping ACES, exposição automática, bloom contido, SSAO/GTAO, motion blur leve opcional, profundidade de campo só em foto/cutscene (nunca atrapalhando leitura), **TAA** (WebGPU) ou FXAA/SMAA (fallback); upscaling dinâmico de resolução (FSR-like) para segurar 60 fps.
-- **Clima dinâmico** alimenta luz, céu, mar e neve pelo mesmo estado — uma fonte de verdade.
-
-## 8. Orçamento de performance (contrato, não desejo)
-
-Alvo: **60 fps em GPU discreta modesta** (ex.: GTX 1060/equivalente) em 1080p preset médio; 30 fps estáveis em integrada recente preset baixo. Orçamentos iniciais, medidos em cena real a cada marco:
-
-| Métrica | Teto (preset médio) |
+| Métrica | Teto |
 |---|---|
-| Draw calls | ≤ 800 |
-| Triângulos visíveis | ≤ 2,5 M |
-| Texturas residentes | ≤ 512 MB (KTX2) |
-| Tempo de física | ≤ 3 ms/frame |
-| Streaming | ≤ 2 ms/frame, sem hitch > 50 ms |
+| FPS | 60 estáveis (p95 frame ≤ 16,7 ms); preset baixo: 30 estáveis sem quebrar feel |
+| Draw calls | ≤ 150 |
+| Triângulos visíveis | ≤ 600 mil |
+| Texturas residentes | ≤ 256 MB (KTX2) |
+| Tamanho inicial do app | ≤ 150 MB (meta 100 MB); assets extras sob demanda |
+| Abertura até jogar | ≤ 5 s no aparelho de referência |
+| Crash-free | ≥ 99,5% |
 
-Preset baixo/médio/alto/ultra desde o M0 — qualidade escala, jogabilidade não. Se um sistema estoura o orçamento, ele volta para a prancheta; não se "otimiza depois" (lição BROOMMATES: teto medido desde cedo).
+Presets de qualidade (baixo/médio/alto) desde o M0: resolução dinâmica, sombras, partículas e pós escalam; jogabilidade e leitura não.
 
-## 9. Estrutura de código (prevista)
+## 5. Visual cartoon (Hi-Fi Rush) e custo em mobile
+
+Direção cartunesca estilizada (correção do Matheus, 29/12/2026; detalhe em [DIRECAO_ARTE.md](DIRECAO_ARTE.md)) — tecnicamente mais barata que realismo, o que ajuda os 60 fps e o tamanho do app:
+
+- **Toon/cel shader custom** em Three.js (ShaderMaterial ou onBeforeCompile): luz em 2–3 bandas via ramp/step sobre N·L, sombra colorida por zona, sem PBR completo nem textura pesada — cor chapada por material/vértice e textura pequena onde houver detalhe gráfico.
+- **Contorno:** inverted hull (malha expandida pela normal, cor escura) só em personagem, obstáculos e props de perto — custo é uma passada extra nesses objetos, controlado por LOD/distância (longe, sem contorno). Alternativa de pós (detecção de borda) só se o hull estourar draw calls; decidir por medição no M0.
+- **Sombra:** blob/contato barata ou sombra direcional de baixa resolução com borda dura (combina com a linguagem); nada de cascata cara.
+- **Céu/fundo em bandas gráficas** + neblina colorida por zona (profundidade e esconde o fim da pista).
+- **Pós mínimo:** sem bloom pesado; impacto visual vem de forma, cor, partículas gráficas e câmera — não de pós-processamento.
+- Orçamento de draw calls continua valendo com o contorno incluído na conta.
+
+## 6. Meta-game, live ops e A/B (arquitetura)
+
+- **Estado local primeiro** (progresso, cosméticos, missões) com sincronização opcional de conta depois; jogo funciona offline, live ops degrada com graça.
+- **Config remota** para tudo que é tuning de negócio: dificuldade, frequência de anúncio, recompensas, eventos, preços de teste — mudar sem update na loja.
+- **Eventos de analytics** desde o M3 (antes, em teste fechado): funil da primeira sessão, mortes por obstáculo/zona, retenção, conversão de rewarded/IAP. Sem dado pessoal além do necessário; consentimento/ATT e políticas das lojas desde o desenho.
+- **A/B:** atribuição por instalação, amostra mínima e métrica primária declaradas antes de rodar.
+
+## 7. Estrutura de código (prevista)
 
 ```
 src/
-├── core/        # loop, input, câmera, estado global, clima
-├── world/       # chunks, streaming, terreno, cidade, vegetação
-├── physics/     # Rapier, colisão, sensores
-├── modes/       # parkour/ skate/ surf/ snowboard/ transições
-├── character/   # esqueleto, animação procedural, IK
-├── water/       # oceano, ondas, espuma
-├── render/      # pós, luz, céu, presets de qualidade
-├── ui/          # HUD mínimo, menus, boletim de condições
-└── debug/       # ferramentas, overlays de performance (fora do build final)
+├── core/        # loop, input touch, câmera, estado, config remota
+├── track/       # chunks, gerador de pista, zonas, transições
+├── modes/       # parkour/ skate/ surf/ snowboard (máquinas de estado)
+├── character/   # esqueleto, animação procedural, cosméticos
+├── meta/        # missões, moedas, passe, ranking, eventos
+├── monetization/# ads, IAP, remove-ads
+├── analytics/   # eventos, funil, A/B
+├── render/      # luz, céu, pós, presets
+└── ui/          # HUD mínimo, menus, resultado, loja
 ```
 
-Um dono por sistema; interface entre sistemas por eventos/contratos tipados, não acesso direto a internals alheios.
+Um dono por sistema; comunicação por eventos/contratos tipados.
