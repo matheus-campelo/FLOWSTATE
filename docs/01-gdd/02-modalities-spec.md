@@ -5,36 +5,37 @@
 > Expandir cada uma com [TEMPLATE-modality.md](../templates/TEMPLATE-modality.md) quando o marco dela chegar. Zona só nasce se a anterior passar no gate (3 zonas excelentes > 4 medíocres).
 
 ## 1. Parkour — cidade vertical (zona de abertura)
-Telhados, becos, andaimes, fios. Swipe lateral troca de faixa/linha, swipe cima salta/vault, swipe baixo slide/rolamento, hold = wall-run curto em parede marcada. Sensação: seco, responsivo, vertical. É a mais legível — ensina os gestos. **Marco: M0.**
+Telhados, becos, andaimes, toldos elásticos, corrimões e fios. Direção contínua/faixas no eixo X, swipe cima salta / *speed vault* com timing, swipe baixo *slide / landing roll*, hold = *wall-run* com saída em *wall-kick* diagonal. Introduz a **cadeia inicial de combos de parkour** (*speed vault → wall-run → wall-kick → manobra aérea → roll/dive-to-slide boost*, empilhando multiplicador com *cash-in* no pouso limpo) e os **primeiros QTEs cinéticos não-letais** em setpieces de ápice (passagem sobre o trem, saída do mural, salto de abismo e atalhos). Sensação: seco, responsivo, vertical. É a mais legível — ensina a gramática gestual. **Marco: M0.**
 
 ## 2. Skate — ladeira e orla urbana
-Descida com rampas, corrimões (grind automático ao pousar certo), halfpipe lateral. Hold carrega ollie (soltar = salto maior), swipe no ar = manobra (pontua; pousar torto arrisca queda). Velocidade média maior que parkour. Sensação: cadenciado, arco e grind. **Marco: M1** (com a primeira transição).
+Descida com rampas, corrimões (*grind* magnético ao pousar certo) e halfpipe lateral. **Protagoniza o sistema completo de combos de manobras na pegada skate mobile de iPhone** (*True Skate* / *Touchgrind Skate* / estilo *THPS* adaptado para 1 mão em retrato): *hold* carrega *ollie* / *big air* em rampa; flicks/swipes direcionais no ar disparam manobras distintas (*kickflip, heelflip, shuvit, grab, spin*); **elos de continuidade** (*grind*, *manual / nose-manual* e *revert*) mantêm a cadeia aberta empilhando nomes e multiplicador (`×1 → ×2 → ×3...`). Pousar limpo banca (*cash-in*) em Flow/velocidade/Style Rank; pouso torto ou raspagem (*bail/stumble*) quebra o combo não bancado. Velocidade média maior que parkour. Sensação: cadenciado, arco, grind e risco × recompensa. **Marco: M1** (com o QTE da primeira transição).
 
 ## 3. Surf — arrebentação
-Onda contínua empurrando: carva na parede da onda (swipe lateral sobe/desce), tap = cutback, hold = tubo (pontos por tempo, risco crescente). Obstáculos: pedras, boias, outros surfistas. Sensação: fluido, arcos largos. Zona mais diferente visualmente — estrela do clip. **Marco: M2.**
+Onda contínua empurrando: carva na parede da onda (direção contínua sobe/desce), tap = *cutback*, hold = tubo/pump (pontos por tempo, risco crescente). Estende a **cadeia de combos com elos e *cash-in*** (*cutback → aerial → tubo*, conectando manobras via carve/pump na face da onda e bancando na saída limpa). Obstáculos: pedras, boias, outros surfistas. Sensação: fluido, arcos largos. Zona mais diferente visualmente — estrela do clip. **Marco: M2.**
 
 ## 4. Snowboard — montanha
-Descida com powder (freia, spray), gelo (acelera, escorrega), saltos naturais, árvores/bandeiras. Carving por swipe/hold; manobra no ar na mesma gramática do skate, outra sensação. Sensação: alta velocidade, carving agressivo. **Marco: M2.**
+Descida com powder (freia, spray), gelo (acelera, escorrega), saltos naturais, árvores/bandeiras. Carving contínuo agressivo; estende os **combos encadeados + *cash-in*** na mesma gramática do skate (*grab → backflip/360° → edge carve*, usando *edge carve* e pouso limpo para manter e bancar o combo; pouso torto quebra o combo não bancado). Sensação: alta velocidade, amplitude e carving agressivo. **Marco: M2.**
 
-## 5. Transições (o coração do jogo)
-| De → Para | Como acontece |
+## 5. Transições e QTEs Cinéticos (o coração do jogo)
+| De → Para | Como acontece (com QTE cinético não-letal) |
 |---|---|
-| Parkour → Skate | Ladeira começa; skate já está no chão, monta sem parar |
-| Skate → Surf | Píer no fim da orla; salta do skate para a prancha na onda |
-| Surf → Snowboard | Onda quebra na foz gelada — transição "impossível" assumida como assinatura visual |
-| Snowboard → Parkour | Neve acaba na vila; desmonta correndo pelos telhados |
+| Parkour → Skate | Outdoor rompível **"CRASH!"** + QTE em retrato → rampa de concreto → skate monta sem parar |
+| Skate → Surf | Píer no fim da orla + QTE **"SPLASH!"** → salta do skate morfando para a prancha na onda |
+| Surf → Snowboard | Tubo congela na foz gelada + QTE **"FREEZE!"** — transição "impossível" como assinatura visual |
+| Snowboard → Parkour | Viaduto/teleférico + QTE **"DROP!"** → desmonta correndo pelos telhados |
 
-Regras: transição bem executada (janela de timing certa) pontua Flow, mostra o nome da manobra e é o momento screenshot/clip. **Transição nunca mata** — no pior caso, perde velocidade. A troca de paleta da zona é o aviso visual (ver [art-bible.md](../02-art-and-audio/art-bible.md)).
+Regras: cada transição (além de setpieces de ápice e atalhos/ultrapassagens) dispara um **QTE cinético curto e diegético em retrato** (swipe direcional, tap rítmico no timing ou hold-release) com câmera dinâmica, *hit-stop* curto (`40–50 ms`) e *slow-mo* leve opcional de leitura. **QTE e transição nunca matam por erro** — falhar entrega a linha padrão/lenta; acertar no timing dispara explosão de Flow/velocidade, anima manobra assinatura, estende o combo aberto e entrega o momento screenshot/clip. A troca de paleta da zona é o aviso visual (ver [art-bible.md](../02-art-and-audio/art-bible.md)).
 
-## Tabela unificada de gestos e transições — relatório Gemini 29/12/2026
+## Tabela unificada de gestos, combos e transições (calibrada 29/12/2026)
 
 | Gesto | Parkour | Skate | Surf | Snowboard |
 |---|---|---|---|---|
-| Swipe esq/dir | Troca de faixa seca (0,12s); wall-run automático em fachada | Carve rápido (0,14s); encaixe magnético em grind | Carving hidrodinâmico com inércia (0,18s) na parede da onda | Edge carve agressivo (0,16s), spray de neve |
-| Swipe cima | Salto curto + vault automático | Ollie elástico; em rampa vira big air | Cutback/aerial com gravidade reduzida | Salto alpino de máxima amplitude |
-| Swipe baixo | Slide/rolamento; no ar, fast-fall | Manual/crouch (mantém combo); no ar, slam no corrimão | Duck dive / agachar no tubo (multiplicador de risco) | Tuck aerodinâmico; no ar, stomp |
-| Hold / toque extra | Hold em parede estende wall-run; double-tap overdrive/escudo | Hold no ar = kickflip/grab | Hold na face da onda = pump (acumula velocidade) | Hold no ar = backflip/360°; pouso limpo = boost |
-| Transição de saída (~5s, com onomatopeia) | Outdoor rompível **"CRASH!"** → rampa de concreto → Skate | Píer, skate morfa em prancha **"SPLASH!"** → Surf | Tubo congela ao redor **"FREEZE!"** → Snowboard | Viaduto/teleférico **"DROP!"** → telhados → Parkour |
+| Swipe esq/dir | Direção lateral; no ar: ajuste / *aerial flip* | Carve rápido (`0,14 s`); encaixe em *grind*; no ar: flicks (*kickflip, heelflip, shuvit, spin*) | Carving hidrodinâmico com inércia (`0,18 s`) na parede da onda | *Edge carve* agressivo (`0,16 s`), spray de neve; no ar: flick de giro |
+| Swipe cima | Salto + *speed vault* com timing / *wall-kick* | *Ollie* elástico; em rampa vira *big air* | *Cutback / aerial* com gravidade reduzida | Salto alpino de máxima amplitude |
+| Swipe baixo | *Slide / landing roll* (elo + *boost*); no ar: *fast-fall* | *Manual / nose-manual* (elo de combo); no ar: *slam* no corrimão | *Duck dive* / agachar no tubo (multiplicador de risco) | *Tuck* aerodinâmico; no ar: *stomp* |
+| Hold / toque extra | *Hold* em parede estende *wall-run*; *tap* rítmico em QTE | *Hold* carrega *ollie* / *grab* no ar; *revert* na aterrissagem conecta combo | *Hold* na face da onda = *pump* (elo + velocidade); *tap* = *cutback* | *Hold* no ar = *grab / backflip / 360°*; pouso limpo = *cash-in* + *boost* |
+| Cadeia de combo & elos | *Speed vault → wall-run → wall-kick → aerial → roll boost* | *Flip/shuvit/grab* ↔ *grind / manual / revert* (*cash-in* no pouso limpo; *bail* quebra) | *Cutback → aerial → tubo* (elo: carve/pump) | *Grab → backflip/360° → edge carve* (elo: *edge carve* / pouso limpo) |
+| QTE de transição (~5 s, não-letal) | Outdoor rompível **"CRASH!"** → rampa → Skate (M0 também tem QTEs em trem/mural/abismo) | Píer, skate morfa em prancha **"SPLASH!"** → Surf | Tubo congela ao redor **"FREEZE!"** → Snowboard | Viaduto/teleférico **"DROP!"** → telhados → Parkour |
 
 Assistência pós-transição: ~1,2s de invulnerabilidade/assistência + 5–8s de ambientação segura; telemetria de mortes pós-transição (corrigir se >15%).
 
