@@ -4,15 +4,19 @@ Versão 0.2 — 29/12/2026 (pivot mobile). Marcos sequenciais, **um de cada vez*
 
 ## M0 — Protótipo parkour jogável no celular
 
-**Refatoração jogável em avaliação** · [Voo da Arara](docs/04-production/m0-voo-da-arara.md) abre com direção livre, uma cidade costeira e duelo opcional de 360 m contra uma rival local. [Assistir à corrida](docs/04-production/referencias/voo-da-arara.mp4). [Ver a proposta visual de cinco páginas](docs/04-production/referencias/FLOWSTATE-Voo-da-Arara.pdf). A decisão sobre a competição depende do teste com e sem rival.
+**Estado atual calibrado pelo Matheus (29/12/2026 — ver [barra-de-qualidade.md](docs/04-production/barra-de-qualidade.md)):**
+- M0 inicial (`63bc915`, corredor 3-faixas em `WorldRenderer`): **Nota 2/10** (greybox abstrato, 923/1.000 mortes < 6 s).
+- [Voo da Arara](docs/04-production/m0-voo-da-arara.md) (`6c3e8d6`, direção contínua, cidade costeira, PBR adaptativo e duelo opcional de 360 m): **Nota 4/10** — salto real em identidade e abertura segura, mas **ainda abaixo do gate M0** por falhas em gameplay/diversão (rampas auto-jump roubando bônus manual, zero encadeamento/combo, baixa rejogabilidade pós-1ª volta), densidade/curiosidade do mapa (trechos de 53 m e 86 m vazios, falta do abismo central na bifurcação, props esquemáticos), **7 falhas de hitbox desfavoráveis ao jogador** e ausência de medição real de 60 FPS em GPU de celular. [Assistir à corrida](docs/04-production/referencias/voo-da-arara.mp4) · [Ver a proposta visual de cinco páginas](docs/04-production/referencias/FLOWSTATE-Voo-da-Arara.pdf).
+- **Próximo passo obrigatório (antes de abrir o M1):** elevar o Voo da Arara de **4 → ≥ 8/10** na base unificada (corrigir as 7 hitboxes para *player-favorable*, devolver agência e loop de risco-recompensa, adensar mapa/abismo/vida urbana e provar 60 FPS reais no celular). A decisão sobre a competição contra rival depende do teste com e sem rival após essa elevação.
 
-**Escopo:** zona de parkour nos telhados com duas rotas e versão de três faixas para comparação, rodando via Capacitor **em aparelho médio real** (engine decidida na ADR 0001; este marco é também o benchmark do critério de escape) (não só navegador): swipe/tap/hold, chunks infinitos, velocidade crescente, morte justa, presets de qualidade, orçamento de performance medido, CI + testes desde o primeiro commit.
+**Escopo:** zona de parkour nos telhados com duas rotas sobre a base unificada do Voo da Arara, rodando via Capacitor **em aparelho médio real** (engine decidida na ADR 0001; este marco é também o benchmark do critério de escape) (não só navegador): controles responsivos, chunks/variedade contínua, velocidade crescente, hitboxes *player-favorable*, morte justa, presets de qualidade, orçamento de performance medido, CI + testes desde o primeiro commit.
 
-**Gate de feel:** 5 pessoas de fora jogam no celular sem tutorial. Passa se ≥3 entendem em 5s, morrem achando justo e pedem "de novo" — e o orçamento técnico fecha (60 fps p95, abertura ≤5s).
+**Gate de feel:** 5 pessoas de fora jogam no celular sem tutorial. Passa se ≥3 entendem em 5s, morrem achando justo e pedem "de novo", com revisão independente **≥ 8,0 em todas as 4 dimensões** de [barra-de-qualidade.md](docs/04-production/barra-de-qualidade.md) e orçamento técnico fechado (60 fps p95 real em GPU, abertura ≤5s).
 **Matar/pivotar:** feel ou performance não fecham após 2 iterações de tuning → aciona o critério de troca de rota (Unity) de [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md) antes de gastar mais. Sem feel no M0, não há FLOWSTATE.
 
 ## M1 — Skate + primeira transição
 
+**Pré-condição:** Gate M0 aprovado (Voo da Arara ≥ 8/10 e base unificada; proibido evoluir M1 sobre o `WorldRenderer` 3-faixas Nota 2).
 **Escopo:** zona skate (ladeira, grind, ollie com hold, manobra no ar) e a transição parkour→skate coreografada pontuando Flow. Primeiro look de cidade aprovado em print.
 
 **Gate:** jogadores percebem a troca de esporte como momento bom (observado: reação/clip), sem confusão de controle.

@@ -6,7 +6,8 @@ Infinite runner mobile (parkour/skate/surf/snowboard), cartoon estilo Hi-Fi Rush
 - **Mobile first (iOS/Android).** Nunca sugira shader de desktop, raytracing ou biblioteca só-web como estrutural. Aparelho de referência: Galaxy A54 / iPhone 12.
 - **Performance é contrato:** 60 fps estáveis em aparelho médio (p95 frame ≤16,7 ms), draw calls ≤150, app ≤150 MB, abertura ≤5 s — ver `docs/03-architecture/mobile-performance.md`. **Zero alocação por frame** nos caminhos quentes; object pooling para obstáculos, coletáveis e VFX.
 - **Visual:** seguir `docs/02-art-and-audio/art-bible.md` (cartoon Hi-Fi Rush: cel shading, contorno, saturação alta; sem fotorrealismo, sem claymation do BROOMMATES).
-- **Escopo:** respeitar a fase ativa do `ROADMAP.md`; marcos sequenciais com gate — sem gate aprovado, o próximo não nasce. Uma frente pesada por vez, sem saturar a máquina.
+- **Escopo:** respeitar a fase ativa do `ROADMAP.md`; marcos sequenciais com gate — sem gate aprovado (incluindo Gate M0 fechado), o próximo marco não nasce, e **é proibido construir marco novo sobre base já superada** (ex.: nunca evoluir M1 sobre `WorldRenderer` 3-faixas Nota 2). Uma frente pesada por vez, sem saturar a máquina.
+- **Barra de qualidade calibrada:** seguir obrigatoriamente `docs/04-production/barra-de-qualidade.md` — Hard Caps (`≤3,0` para base greybox/caixas lisas; `≤4,5` para patamar Voo da Arara `6c3e8d6`), 4 subnotas independentes limitadas pelo gargalo (`nota final ≤ min(subnotas) + 1,0`) e **CI verde como pré-requisito (0 pontos extras, nunca bônus de nota)**.
 - **Gate por métrica:** do M3 em diante, D1/D7/CPI decidem escalar/pivotar/matar — não opinião. Critério de matar/pivotar escrito antes do marco.
 - **Monetização justa:** sem pay-to-win; rewarded opt-in; intersticial bloqueado D0–D2 e desativado após qualquer IAP (relatório Gemini 29/12/2026).
 - **Assets/licenças:** só CC0/CC-BY comercial, próprio ou IA com proveniência declarada, registrado em `docs/DEPENDENCIES.md`; Git LFS para binários; um dono por asset/sistema.
@@ -18,7 +19,7 @@ Infinite runner mobile (parkour/skate/surf/snowboard), cartoon estilo Hi-Fi Rush
 3. Atualizar a documentação afetada **no mesmo PR**. Documento desatualizado é bug; número sem fonte/data é N/D declarado.
 
 ## Entrega (PR)
-- PR pequeno e focado: o que muda, por quê, como foi provado. CI verde é pré-condição; merge só com a palavra do Matheus.
-- **Visual: prints antes/depois** nas mesmas câmeras + close-ups olhados por quem entrega; zona/transição pede clip curto no celular.
-- **Sistema: número medido** no aparelho de referência (fps p95, draw calls, tris, MB, abertura).
-- **Nota honesta, sem inflar:** qualidade só com revisor independente; defeito residual declarado; ninguém declara vencedor abaixo da barra.
+- PR pequeno e focado: o que muda, por quê, como foi provado. **CI verde é pré-requisito (não bônus de nota)**; merge só com a palavra do Matheus.
+- **Visual: prints antes/depois** nas mesmas câmeras + close-ups olhados por quem entrega + comparação lado a lado com a arte conceitual; zona/transição pede clip curto no celular.
+- **Sistema: número medido** no aparelho de referência (fps p95, draw calls, tris, MB, abertura); nota ≥7 exige FPS p95 real em GPU (nunca extrapolar SwiftShader).
+- **Nota honesta, sem inflar (`docs/04-production/barra-de-qualidade.md`):** qualidade só com revisor independente aplicando as 4 subnotas, Hard Caps (`≤3,0` greybox, `≤4,5` nível Voo da Arara atual) e fórmula do gargalo `min(subnotas) + 1,0`; defeito residual declarado; ninguém declara vencedor abaixo da barra.
