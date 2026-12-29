@@ -1,6 +1,6 @@
 # Arquitetura de Sistemas — FLOWSTATE
 
-Versão 0.4 — 29/12/2026. Decisões são hipóteses com critério de revisão; spike com evidência derruba qualquer uma. Engine: [ADR 0001](adr/0001-engine-selection.md) (recomendação Three.js + Capacitor, decisão após benchmark M0).
+Versão 0.4 — 29/12/2026. Decisões são hipóteses com critério de revisão; spike com evidência derruba qualquer uma. Engine: Three.js + Capacitor ([ADR 0001](adr/0001-engine-selection.md) aceita); sistemas abaixo são agnósticos de engine de propósito (critério de escape).
 
 ## 1. Modality State Machine (FSM)
 Física/comportamento por esporte sem acoplar um ao outro: estados `ParkourState`, `SkateState`, `SurfState`, `SnowboardState`, `TransitionState` sobre o mesmo corpo. Cada estado consome um `InputBuffer` único e aplica seu `MovementProfile` (aceleração, gravidade, curva de pulo, resposta lateral, multiplicador de FOV).
@@ -34,4 +34,12 @@ src/
 ├── render/          # toon shader, contorno, céu, presets
 └── ui/              # HUD, menus, resultado, loja
 ```
-Um dono por sistema; comunicação por eventos/contratos tipados. Se a ADR 0001 fechar em Unity/Godot, a estrutura equivalente vive em `game/` e este doc é atualizado no mesmo PR.
+Um dono por sistema; comunicação por eventos/contratos tipados. Se o critério de escape da ADR 0001 disparar (migração para Unity), a estrutura equivalente vive em `game/` e este doc é atualizado no mesmo PR.
+
+## Sistemas — relatório Gemini 29/12/2026 (independente de engine)
+
+- **HFSM em 2 camadas:** máquina superior de modalidade (parkour/skate/surf/snowboard/transição) injeta perfil físico; sub-máquina locomotora (grounded/airborne/slide/grind-wallrun/stumble/dead). Blackboard desacoplado + event bus: estados leem sensores e comandam movimento/animação; testável sem cena.
+- **Gerador determinístico com validação de solvabilidade** (máscaras de faixa + fórmulas físicas + simulador CI de 10k chunks/esporte) — detalhe em [02-modalities-spec.md](../01-gdd/02-modalities-spec.md).
+- **Offline-first com outbox:** núcleo 100% offline; ganhos/missões em fila local encriptada, sync por delta com validação no servidor ao reconectar; IAP e ligas exigem conexão. Economia orientada a dados (catálogos remotos com cache versionado), transações idempotentes com validação de recibo server-side.
+- **Integridade de placar sem servidor em tempo real:** digest da corrida (semente, duração, distância, transições, combo máx., picos de velocidade) + sanity check físico no servidor antes de gravar.
+- **Wrappers por interface** para ads/IAP/backend/analytics/leaderboard — troca de provedor sem tocar gameplay. Um único SDK de mediação por binário.

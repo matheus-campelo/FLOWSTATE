@@ -32,8 +32,8 @@ Consultados em 29/12/2026; amostras e definições variam entre fontes — compa
 
 | Métrica | Benchmark de mercado | Meta FLOWSTATE (soft launch) |
 |---|---|---|
-| Retenção D1 | Média de jogos 27% (Adjust, dados 2025); hyper-casual 27% D1 / 8% D7 / 2% D30 (Adjust 2025); top performers ≥40% D1; "publisher-ready" ~40% D1 / ~10% D7 (Voodoo/GameAnalytics, compilação 2026) | **D1 ≥ 35%** p/ escalar; ≥40% excelente; <30% após iterações = pivotar/matar |
-| Retenção D7 | Hyper-casual ~8% (Adjust 2025); publisher-ready ~10% | **D7 ≥ 10%** |
+| Retenção D1 | Média de jogos 27% (Adjust, dados 2025); hyper-casual 27% D1 / 8% D7 / 2% D30 (Adjust 2025); top performers ≥40% D1; "publisher-ready" ~40% D1 / ~10% D7 (Voodoo/GameAnalytics, compilação 2026) | **D1 ≥ 38%** p/ escalar; ≥40% excelente; <30% após iterações = pivotar/matar |
+| Retenção D7 | Hyper-casual ~8% (Adjust 2025); publisher-ready ~10% | **D7 ≥ 12%** |
 | CPI | Casual/hyper-casual: iOS ~US$ 1,41 e Android ~US$ 0,14 em média global (Liftoff/Singular, fev/2024–fev/2025); CPI global de jogos US$ 0,56 (Adjust 2025, +30% a/a); alvo publisher hyper-casual US$ 0,30–0,50 | **Android ≤ US$ 0,50** nos mercados-teste; ≤US$ 0,30 excelente |
 | Receita | Subway Surfers: ~80–85% anúncios (fundadores, 2025); ARPDAU hyper-casual típico US$ 0,02–0,05 (compilação consultada) | Rewarded como espinha dorsal; LTV projetado > CPI com margem declarada antes de escalar |
 | Sessões | N/D comparável nesta consulta | ≥3 sessões/dia por jogador ativo |
@@ -59,3 +59,16 @@ Fontes (consulta 29/12/2026): AppMagic via PocketGamer.biz (23/12/2025) e Mobile
 ## 6. Soft launch: como decide
 
 Mercados-teste de CPI barato e leitura rápida (Brasil + 2–3 países), aquisição pequena e medida, live ops semanal rodando. Decisão registrada com os números da seção 3: bateu a meta → global + escala; perto → itera ASO/criativo/onboarding com orçamento teto; longe → mata ou pivota reaproveitando a base. Nenhuma escala de aquisição antes de D1/D7 provados.
+
+## Atualização — relatório Gemini 29/12/2026
+
+> Fonte: relatório do Gemini entregue pelo Matheus em 29/12/2026 (PDF `Runner_Mobile_Arquitetura_e_GDD.pdf`). Números abaixo são os do relatório, com as fontes que ele cita; onde não há verificação independente nossa, vale como hipótese de planejamento, não fato fechado. Ressalva do próprio relatório: **não há benchmark público recente segmentado para infinite runner (2025–2026)** — metas derivam de percentis globais + modelagem de LTV. N/D para recorte específico do gênero.
+
+- **Posicionamento: hybrid-casual, não hypercasual.** Hybrid-casual foi a vertical casual que expandiu receita de IAP (+20% em 2025, ~+23% no 1S/2026, Sensor Tower via relatório); hypercasual só-ads não paga CPI Tier 1 atual.
+- **Metas soft launch (substituem as anteriores): D1 ≥38%, D7 ≥12%, D30 ≥4,0%** (escala/hit: D30 ≥7%; UA pago Tier 1 tende a exigir D7 ~15–18%).
+- **ARPDAU combinado alvo: US$ 0,15–0,50** (hybrid-casual maduro, 40–60% IAP); só-ads fica em US$ 0,01–0,08 — insuficiente.
+- **CPI:** EUA Q3/2026 (AppsFlyer via relatório) hypercasual US$ 1,55 Android / US$ 1,96 iOS; action US$ 2,60 / US$ 5,06. Brasil: hypercasual US$ 0,14 Android / US$ 0,43 iOS; action ~US$ 0,33 / US$ 1,33. Logo: soft launch onda 1 em Brasil/Filipinas (validação barata), onda 2 Tier 1 (monetização/LTV). Nossa meta CPI Android ≤US$ 0,50 vale para mercados-teste, **não** para Tier 1.
+- **LTV modelado (relatório):** curva mediana = 2,19 dias ativos em 90d → LTV90 US$ 0,11 (só-ads) a US$ 0,44 (híbrido forte), não cobre CPI EUA. Meta soft launch = 5,33 dias → LTV90 US$ 1,07–2,40 (ARPDAU US$ 0,20–0,30). Escala só com **LTV90/CPI ≥1,4×** e amostra ≥1.000 instalações/coorte para D7/D30. ~89% da receita de ads dos 60 primeiros dias vem até D7; IAP matura até D30+ (AppsFlyer via relatório).
+- **Lições dos líderes:** Subway Surfers — offline, leitura 3 faixas×3 alturas, multiplicador permanente por missões curtas, hoverboard como sumidouro/seguro, marketing criativo orgânico amplificado por mídia paga. Alto's Odyssey — procedural + momentos autorais discretos, bioma muda o vocabulário espacial, 60 fps e offline como produto. Blades of Brim — agência ofensiva + retrato one-handed. Sonic Dash — live-ops semanal disciplinado com equipe enxuta; escala sem meta-economia híbrida = monetização unitária baixa.
+- **Subway Surfers City (fev/2026, via relatório):** profundidade vende (US$ 1,9M em 2 meses, >2× o clássico no período), mas ~700 MB, travamentos, intersticial excessivo e passe ~€10 geraram custo reputacional imediato — alerta direto para nosso orçamento de tamanho, performance e preço de passe.
+- **Falhas estruturais a evitar:** >60s até jogar/primeira recompensa; GC/FPS instável em Android intermediário; joystick virtual em vez de swipe; dificuldade linear ou com degrau sem respiro; exaustão pós-D7 sem meta/live-ops planejados antes do lançamento; monetização agressiva precoce.

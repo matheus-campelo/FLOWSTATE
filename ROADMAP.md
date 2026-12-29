@@ -4,7 +4,7 @@ Versão 0.2 — 29/12/2026 (pivot mobile). Marcos sequenciais, **um de cada vez*
 
 ## M0 — Protótipo parkour jogável no celular
 
-**Escopo:** zona parkour em caixa cinza com luz decente, rodando via Capacitor **em aparelho médio real** (não só navegador): swipe/tap/hold, chunks infinitos, velocidade crescente, morte justa, presets de qualidade, orçamento de performance medido, CI + testes desde o primeiro commit.
+**Escopo:** zona parkour em caixa cinza com luz decente, rodando via Capacitor **em aparelho médio real** (engine decidida na ADR 0001; este marco é também o benchmark do critério de escape) (não só navegador): swipe/tap/hold, chunks infinitos, velocidade crescente, morte justa, presets de qualidade, orçamento de performance medido, CI + testes desde o primeiro commit.
 
 **Gate de feel:** 5 pessoas de fora jogam no celular sem tutorial. Passa se ≥3 entendem em 5s, morrem achando justo e pedem "de novo" — e o orçamento técnico fecha (60 fps p95, abertura ≤5s).
 **Matar/pivotar:** feel ou performance não fecham após 2 iterações de tuning → aciona o critério de troca de rota (Unity) de [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md) antes de gastar mais. Sem feel no M0, não há FLOWSTATE.
@@ -27,14 +27,14 @@ Versão 0.2 — 29/12/2026 (pivot mobile). Marcos sequenciais, **um de cada vez*
 
 **Escopo:** missões diárias/semanais, moedas/Flow, cosméticos e loja, rewarded ads + interstitial parcimonioso + IAP (cosmético, remove-ads, passe leve), ranking, config remota, analytics de funil/retenção, A/B ligado. Teste fechado com usuários reais (centenas).
 
-**Gate por métrica (teste fechado):** D1 ≥ 35%, sessões/dia ≥ 3, crash-free ≥ 99,5%, primeira sessão sem abandono massivo no funil.
+**Gate por métrica (teste fechado):** D1 ≥ 38%, sessões/dia ≥ 3, crash-free ≥ 99,5%, primeira sessão sem abandono massivo no funil.
 **Matar/pivotar:** D1 < 30% após iterações declaradas de onboarding/dificuldade → pivotar loop ou matar antes de gastar com aquisição. Anúncio que derruba retenção é reduzido, não defendido.
 
 ## M4 — Soft launch
 
 **Escopo:** lançamento em mercados-teste (ex.: Brasil + 2–3 países de CPI barato), ASO completo (ícone, screenshots, vídeo, keywords — ver [mercado-aso.md](docs/04-production/mercado-aso.md)), criativos de anúncio a partir do clip de 15s, aquisição paga pequena e medida, live ops semanal rodando.
 
-**Gate por métrica:** D1 ≥ 35%, D7 ≥ 10%, CPI Android ≤ US$ 0,50 nos mercados-teste, LTV projetado > CPI com margem declarada.
+**Gate por métrica:** D1 ≥ 38%, D7 ≥ 12%, CPI Android ≤ US$ 0,50 nos mercados-teste, LTV projetado > CPI com margem declarada.
 **Escalar/pivotar/matar:** bateu a meta → lançamento global + escala de aquisição e live ops. Perto → iterações de ASO/criativo/onboarding com orçamento teto. Longe → matar ou pivotar gênero/tema reaproveitando a base. Decisão registrada com os números, sem apego.
 
 ## Pós-soft-launch (só com tração provada)

@@ -2,9 +2,9 @@
 
 > **Infinite runner mobile** onde a corrida nunca para — e o esporte muda no meio dela: **parkour** pelos telhados, **skate** na ladeira, **surf** na arrebentação, **snowboard** na montanha, numa corrida infinita só, com biomas se alternando sem loading. **A transição é o diferencial.** Visual cartunesco estilo **Hi-Fi Rush** (cel shading, contorno, saturação alta).
 
-**Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥35%, D7 ≥10%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
+**Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥38%, D7 ≥12%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
 
-**Estado: documentação (29/12/2026).** Nenhum código ainda — primeiro trava-se visão, rota e gates; o M0 prova o feel **no celular**. Engine ainda **proposta** (Three.js + Capacitor recomendado, critério de troca para Unity): [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md).
+**Estado: documentação (29/12/2026).** Nenhum código ainda — primeiro trava-se visão, rota e gates; o M0 prova o feel **no celular**. Engine **decidida: Three.js + Capacitor** (critério do Matheus: melhor resultado 100% desenvolvido por IA; relatório Gemini recomendava Unity — argumentos e critério de escape registrados na ADR): [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md).
 
 ## Documentos principais
 - [Game Overview](docs/01-gdd/00-game-overview.md) — pitch, pilares, metas
@@ -32,7 +32,7 @@ flowstate/
 └── ROADMAP.md
 ```
 
-## Como rodar (quando existir, rota web)
+## Como rodar (quando existir)
 Pré-requisitos previstos: Node 20+, Capacitor CLI, Android Studio / Xcode.
 ```bash
 npm install

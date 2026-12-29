@@ -20,7 +20,7 @@ Versão 0.1 — 29/12/2026. O BROOMMATES (co-op extraction em Godot, M3 jogável
 ## O que NÃO transfere
 
 - **Estética claymation tátil** — é a identidade do BROOMMATES; o FLOWSTATE é cartoon gráfico estilo Hi-Fi Rush. Não misturar.
-- **Godot/Forward+ e seu pipeline** — aqui é Three.js + Capacitor no celular, com teto e ferramentas diferentes.
+- **Godot/Forward+ e seu pipeline** — aqui é runner mobile em Three.js + Capacitor (ADR 0001), teto e ferramentas diferentes.
 - **Friendslop co-op e extraction loop** — FLOWSTATE é runner solo mobile; social é ranking/evento, não co-op.
 - **Escala de mundo por ilhas/módulos** — aqui a pista é infinita por chunks procedurais; o problema técnico é feel/performance mobile.
 - **Preço/posicionamento Steam US$ 7,99** — mobile free-to-play (rewarded ads + IAP cosmético, sem pay-to-win); quem decide é retenção/CPI no soft launch.

@@ -36,3 +36,9 @@ Estilizado próprio é o caminho principal. CC0/CC-BY só como base retrabalhada
 3. Revisor independente, nota honesta vs. referência; "cartoon genérico" é reprovação declarada.
 4. Teste no celular, em velocidade e em thumbnail (48px).
 5. Teste do clip: 15 s com transição vendem sem narração — se não vende, direção ou câmera estão erradas.
+
+## Técnica Hi-Fi Rush viável em mobile — relatório Gemini 29/12/2026
+
+- O visual de console (deferred multi-G-buffer, shadow color volumes) **não** transfere para GPU mobile TBDR; a assinatura vem de: cel-shading em 2 bandas com cor de sombra por bioma (índigo urbano, turquesa costeiro, azul-gelo alpino — nunca preto puro), contorno inverted hull só em jogador/equipamento/obstáculo crítico (normais suavizadas pré-calculadas, espessura por vertex color, fade por distância) + linhas pintadas no cenário distante, halftone/hatching procedurais inline no shader (sem pós fullscreen), luz do protagonista desacoplada do cenário + rim complementar, sombra blob/decal sob o jogador (leitura de altura do salto), VFX em flipbook alpha-clip (menos overdraw) e onomatopeias em pool com squash-and-stretch.
+- **Animação stepped do personagem a ~15 fps** sobre física/câmera a 60 fps é assinatura do estilo e economiza CPU — testar no M0/M1, não assumir.
+- Leitura de obstáculo nunca só por cor: geometria/listras/setas por tipo (acessibilidade).
