@@ -33,6 +33,7 @@ export const view = `
       <button class="go" id="start">CORRER ${icon('race')}</button>
     </div>
     <button class="how" id="help"><span>?</span> Como jogar</button>
+    <a class="fs-arara-m1-link" href="?mode=m1">M1: Parkour → Skate ↗</a>
   </section>
   <div class="hud" hidden>
     <div class="place"><strong id="place">1</strong><span id="outof">/2</span></div>
@@ -59,6 +60,7 @@ export const view = `
         <label>Som<input type="checkbox" id="audio" checked></label>
         <label>Vibração<input type="checkbox" id="buzz" checked></label>
         <label>Reduzir movimento<input type="checkbox" id="reduced"></label>
+        <a href="?mode=m1">M1: Parkour → Skate ↗</a>
         <a href="?classic=1">Jogar versão de três faixas ↗</a>
       </div>
       <div class="panel" id="results"><p id="summary"></p><div id="numbers"></div></div>

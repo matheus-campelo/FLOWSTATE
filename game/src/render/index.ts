@@ -1,7 +1,21 @@
 export {
+  HALFTONE_GLSL_SNIPPET,
+  ORLA_SKATE_PALETTE,
   URBAN_PALETTE,
+  attachInlineHalftone,
   createCueTexture,
+  createSharedHalftoneUniforms,
+  createToonMaterial,
+  setToonHalftoneEnabled,
+  updateToonLighting,
+  updateToonMaterialUniforms,
+  type SharedHalftoneUniforms,
+  type ToonMaterialOptions,
+  type ToonShaderMaterial,
   type ToonTextureKind,
+  type ToonUniformMap,
+  type ToonUniformPatch,
+  type ZonePalette,
 } from './toon-material';
 
 export {
@@ -27,6 +41,8 @@ export {
 export { PerfMonitor } from './perf-monitor';
 
 export { CameraRig, type CameraRigOptions } from './camera-rig';
+
+export { VfxPool, type VfxPoolOptions } from './vfx-pool';
 
 export {
   WorldRenderer,

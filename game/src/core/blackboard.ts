@@ -203,6 +203,14 @@ export interface SimulationBlackboard {
   activeTransitionId: string | null;
   steppedAnimEnabled: boolean;
 
+  // M1: Skate, ritmo e transição
+  ollieChargeRatio: number;
+  isGrinding: boolean;
+  activeTrick: string | null;
+  comboIntensity: number;
+  onBeatStreak: number;
+  transitionProgress: number;
+
   // Morte justa
   deathCause: DeathCause | null;
 
@@ -296,6 +304,13 @@ export function createBlackboard(
     beatPhase: 0,
     activeTransitionId: null,
     steppedAnimEnabled,
+
+    ollieChargeRatio: 0,
+    isGrinding: false,
+    activeTrick: null,
+    comboIntensity: 0,
+    onBeatStreak: 0,
+    transitionProgress: 0,
 
     deathCause: null,
 
@@ -398,6 +413,13 @@ export function resetBlackboard(
   bb.beatPhase = 0;
   bb.activeTransitionId = null;
 
+  bb.ollieChargeRatio = 0;
+  bb.isGrinding = false;
+  bb.activeTrick = null;
+  bb.comboIntensity = 0;
+  bb.onBeatStreak = 0;
+  bb.transitionProgress = 0;
+
   bb.deathCause = null;
 
   clearIdRingCache(bb.collectedIds);
@@ -445,4 +467,10 @@ export function syncSnapshot(
   out.flowScore = bb.flowScore;
   out.invulnRemainingSec = bb.invulnRemainingSec;
   out.wallRunSide = bb.wallRunSide;
+  out.ollieChargeRatio = bb.ollieChargeRatio;
+  out.isGrinding = bb.isGrinding;
+  out.activeTrick = bb.activeTrick;
+  out.comboIntensity = bb.comboIntensity;
+  out.onBeatStreak = bb.onBeatStreak;
+  out.transitionProgress = bb.transitionProgress;
 }

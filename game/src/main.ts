@@ -3,7 +3,8 @@ import './ui/styles.css';
 import { playArara } from './ui/arara-game';
 
 async function start(container: HTMLDivElement) {
-  if (new URLSearchParams(location.search).has('classic')) {
+  const params = new URLSearchParams(location.search);
+  if (params.get('mode') === 'm1' || params.has('classic')) {
     const { GameApp } = await import('./ui/game-app');
     return new GameApp({ container, platformInit: initMobilePlatform });
   }

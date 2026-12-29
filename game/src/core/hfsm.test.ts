@@ -693,3 +693,417 @@ describe('RunnerHfsm', () => {
     expect(DEFAULT_PARKOUR_PROFILE.wallRunDurationSec).toBe(1.6);
   });
 });
+
+function makeSkateTestProfile(): MovementProfile {
+  return {
+    ...DEFAULT_PARKOUR_PROFILE,
+    modality: 'skate',
+    laneSwitchDurationSec: 0.14,
+    baseSpeedMps: 16,
+    maxSpeedMps: 26,
+    jumpVelocityMps: 14.0,
+    gravityMps2: 30,
+  };
+}
+
+describe('RunnerHfsm M1 — Skate & Transition', () => {
+  it('switches profile in runtime via setProfile preserving distance and flowScore', () => {
+    const hfsm = createRunnerHfsm();
+    hfsm.startRun(10);
+    for (let i = 0; i < 30; i += 1) {
+      hfsm.step(DT);
+    }
+    const distBefore = hfsm.getSnapshot().distanceMeters;
+    hfsm.blackboard.flowScore = 500;
+
+    const skate = makeSkateTestProfile();
+    hfsm.setProfile(skate);
+
+    expect(hfsm.getSnapshot().modality).toBe('skate');
+    expect(hfsm.getSnapshot().distanceMeters).toBeCloseTo(distBefore, 6);
+    expect(hfsm.getSnapshot().flowScore).toBe(500);
+    expect(hfsm.getProfile().laneSwitchDurationSec).toBe(0.14);
+  });
+
+  it('protects player during triggerTransitionMode and breaks breakable_billboard without dying', () => {
+    const hfsm = createRunnerHfsm();
+    hfsm.startRun(7);
+
+    const events: string[] = [];
+    hfsm.eventBus.on('transition:start', (ev) => {
+      events.push(`start:${ev.fromModality}->${ev.toModality}:${ev.onomatopoeia}`);
+    });
+    hfsm.eventBus.on('transition:perfect', () => {
+      events.push('perfect');
+    });
+    hfsm.eventBus.on('transition:complete', (ev) => {
+      events.push(`complete:${ev.toModality}:${ev.perfect}`);
+    });
+
+    const transitionChunk = makeChunk('tr_p_to_s', {
+      modality: 'skate',
+      lengthMeters: 90,
+      isSafeBreather: true,
+      transitionToModality: 'skate',
+      transitionOnomatopoeia: 'CRASH!',
+      obstacles: [
+        {
+          id: 'bb_1',
+          kind: 'breakable_billboard',
+          laneMask: LANE_MASK.ALL,
+          zOffsetMeters: 5,
+          yOffsetMeters: 0,
+          widthMeters: 6.6,
+          heightMeters: 3.5,
+          lengthMeters: 1.0,
+        },
+        {
+          id: 'wall_safe_during_tr',
+          kind: 'full_wall',
+          laneMask: LANE_MASK.ALL,
+          zOffsetMeters: 12,
+          yOffsetMeters: 0,
+          widthMeters: 6.6,
+          heightMeters: 3.5,
+          lengthMeters: 1.0,
+        },
+      ],
+    });
+    const active: ActiveChunkEntry[] = [{ chunk: transitionChunk, zStartMeters: 0 }];
+
+    hfsm.triggerTransitionMode('skate', makeSkateTestProfile(), 'CRASH!', 2.0);
+    expect(hfsm.isTransitionModeActive()).toBe(true);
+
+    // Step partway through and trigger perfect timing.
+    for (let i = 0; i < 60; i += 1) {
+      hfsm.step(DT, active);
+    }
+    expect(hfsm.getSnapshot().locomotion).not.toBe('dead');
+    expect(hfsm.getSnapshot().flowScore).toBeGreaterThan(0);
+    expect(hfsm.getSnapshot().transitionProgress).toBeGreaterThan(0.2);
+
+    expect(hfsm.triggerTransitionPerfect(300)).toBe(true);
+    // Clear hit-stop + finish transition.
+    for (let i = 0; i < 80; i += 1) {
+      hfsm.step(DT, active);
+    }
+
+    expect(hfsm.isTransitionModeActive()).toBe(false);
+    expect(hfsm.getSnapshot().locomotion).not.toBe('dead');
+    expect(hfsm.getSnapshot().invulnRemainingSec).toBeGreaterThan(0);
+    expect(events).toContain('start:parkour->skate:CRASH!');
+    expect(events).toContain('perfect');
+    expect(events).toContain('complete:skate:true');
+  });
+
+  it('charges ollie on ground hold and launches higher on release', () => {
+    const skate = makeSkateTestProfile();
+    const hfsm = createRunnerHfsm({ profile: skate });
+    hfsm.startRun(1);
+
+    let maxChargeSeen = 0;
+    hfsm.eventBus.on('player:ollie_charge', (ev) => {
+      if (ev.chargeRatio > maxChargeSeen) {
+        maxChargeSeen = ev.chargeRatio;
+      }
+    });
+
+    hfsm.inputBuffer.push('hold_start', 0);
+    for (let i = 0; i < 40; i += 1) {
+      hfsm.step(DT);
+    }
+    expect(hfsm.getSnapshot().ollieChargeRatio).toBeGreaterThan(0.8);
+    expect(maxChargeSeen).toBeGreaterThan(0.8);
+
+    hfsm.inputBuffer.push('hold_end', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.step(DT);
+    expect(hfsm.getSnapshot().ollieChargeRatio).toBe(0);
+    expect(hfsm.getSnapshot().locomotion).toBe('airborne');
+    // Amplified jump velocity > base jump velocity.
+    expect(hfsm.getSnapshot().vy).toBeGreaterThan(skate.jumpVelocityMps * 1.25);
+  });
+
+  it('launches big air on ramp and snaps magnetically onto grind_rail', () => {
+    const skate = makeSkateTestProfile();
+    const hfsm = createRunnerHfsm({ profile: skate });
+    hfsm.startRun(2);
+
+    let grindStarts = 0;
+    let grindEnds = 0;
+    hfsm.eventBus.on('player:grind_start', (ev) => {
+      if (ev.railId === 'rail_1') {
+        grindStarts += 1;
+      }
+    });
+    hfsm.eventBus.on('player:grind_end', () => {
+      grindEnds += 1;
+    });
+
+    const skateChunk = makeChunk('sk_ramp_rail', {
+      modality: 'skate',
+      lengthMeters: 80,
+      obstacles: [
+        {
+          id: 'ramp_1',
+          kind: 'ramp',
+          laneMask: LANE_MASK.CENTER,
+          zOffsetMeters: 2,
+          yOffsetMeters: 0,
+          widthMeters: 2.0,
+          heightMeters: 0.9,
+          lengthMeters: 3.0,
+        },
+        {
+          id: 'rail_1',
+          kind: 'grind_rail',
+          laneMask: LANE_MASK.CENTER,
+          zOffsetMeters: 24,
+          yOffsetMeters: 0,
+          widthMeters: 0.3,
+          heightMeters: 0.95,
+          lengthMeters: 16,
+        },
+      ],
+    });
+    const active: ActiveChunkEntry[] = [{ chunk: skateChunk, zStartMeters: 0 }];
+
+    let peakVy = 0;
+    let grindActiveSeen = false;
+    let grindScoreBefore = 0;
+    let grindScorePeak = 0;
+
+    for (let i = 0; i < 200; i += 1) {
+      hfsm.step(DT, active);
+      const s = hfsm.getSnapshot();
+      if (s.vy > peakVy) {
+        peakVy = s.vy;
+      }
+      if (s.isGrinding) {
+        if (!grindActiveSeen) {
+          grindActiveSeen = true;
+          grindScoreBefore = s.flowScore;
+          expect(s.locomotion).toBe('special');
+        }
+        if (s.flowScore > grindScorePeak) {
+          grindScorePeak = s.flowScore;
+        }
+      }
+    }
+
+    expect(peakVy).toBeGreaterThan(skate.jumpVelocityMps * 1.3);
+    expect(grindStarts).toBeGreaterThanOrEqual(1);
+    expect(grindEnds).toBeGreaterThanOrEqual(1);
+    expect(grindScorePeak).toBeGreaterThan(grindScoreBefore);
+  });
+
+  it('executes air tricks and penalizes late spinning landing with stumble then bad_landing', () => {
+    const skate = makeSkateTestProfile();
+    const hfsm = createRunnerHfsm({ profile: skate });
+    hfsm.startRun(3);
+
+    const trickEvents: Array<{ name: string; clean: boolean }> = [];
+    hfsm.eventBus.on('player:trick', (ev) => {
+      trickEvents.push({ name: ev.trickName, clean: ev.clean });
+    });
+
+    // Jump, slam fast-fall + trick right before landing -> 1st stumble.
+    hfsm.inputBuffer.push('swipe_up', 0);
+    hfsm.step(DT);
+    for (let i = 0; i < 25; i += 1) {
+      hfsm.step(DT);
+    }
+    hfsm.inputBuffer.push('hold_start', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.inputBuffer.push('swipe_down', hfsm.getSnapshot().elapsedRunSec);
+    for (let i = 0; i < 30; i += 1) {
+      hfsm.step(DT);
+      if (hfsm.blackboard.isGrounded) {
+        break;
+      }
+    }
+    expect(hfsm.getSnapshot().isStumbled).toBe(true);
+    expect(hfsm.getSnapshot().locomotion).not.toBe('dead');
+
+    // Second unfinished trick landing inside 3s stumble window -> bad_landing death.
+    hfsm.inputBuffer.push('hold_end', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.inputBuffer.push('swipe_up', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.step(DT);
+    for (let i = 0; i < 25; i += 1) {
+      hfsm.step(DT);
+    }
+    hfsm.inputBuffer.push('hold_start', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.inputBuffer.push('swipe_down', hfsm.getSnapshot().elapsedRunSec);
+    for (let i = 0; i < 30; i += 1) {
+      hfsm.step(DT);
+      if (hfsm.getSnapshot().locomotion === 'dead') {
+        break;
+      }
+    }
+
+    expect(hfsm.getSnapshot().locomotion).toBe('dead');
+    expect(hfsm.getSnapshot().deathCause?.code).toBe('bad_landing');
+    expect(trickEvents.some((e) => e.clean === true)).toBe(true);
+    expect(trickEvents.some((e) => e.clean === false)).toBe(true);
+  });
+
+  it('applies optional ON BEAT +25% bonus via setOnBeatCheck callback', () => {
+    const skateOff = makeSkateTestProfile();
+    const hfsmOff = createRunnerHfsm({ profile: skateOff });
+    hfsmOff.startRun(5);
+    hfsmOff.setOnBeatCheck(() => false);
+
+    const hfsmOn = createRunnerHfsm({ profile: skateOff });
+    hfsmOn.startRun(5);
+    hfsmOn.setOnBeatCheck(() => true);
+
+    hfsmOff.inputBuffer.push('swipe_up', 0);
+    hfsmOn.inputBuffer.push('swipe_up', 0);
+    hfsmOff.step(DT);
+    hfsmOn.step(DT);
+
+    hfsmOff.inputBuffer.push('hold_start', DT);
+    hfsmOn.inputBuffer.push('hold_start', DT);
+    hfsmOff.step(DT);
+    hfsmOn.step(DT);
+
+    expect(hfsmOn.getSnapshot().onBeatStreak).toBeGreaterThanOrEqual(1);
+    expect(hfsmOff.getSnapshot().onBeatStreak).toBe(0);
+    expect(hfsmOn.getSnapshot().flowScore).toBeGreaterThan(
+      hfsmOff.getSnapshot().flowScore,
+    );
+  });
+
+  it('emits rhythm:on_beat with zero-GC payload for eligible actions and does not punish off-beat', () => {
+    const hfsm = createRunnerHfsm({ profile: makeSkateTestProfile() });
+    hfsm.startRun(9);
+    const seen: Array<{ gesture: string; bonusMultiplier: number }> = [];
+    const refs: unknown[] = [];
+
+    hfsm.eventBus.on('rhythm:on_beat', (ev) => {
+      refs.push(ev);
+      seen.push({ gesture: ev.gesture, bonusMultiplier: ev.bonusMultiplier });
+    });
+
+    // Off-beat: must NOT emit and must NOT penalize streak.
+    hfsm.setOnBeatWindow(false);
+    hfsm.inputBuffer.push('swipe_right', 0);
+    hfsm.step(DT);
+    expect(seen).toHaveLength(0);
+    expect(hfsm.getSnapshot().onBeatStreak).toBe(0);
+
+    // On-beat: lane_change, jump, slide/fast-fall, trick.
+    hfsm.setOnBeatWindow(true);
+    hfsm.inputBuffer.push('swipe_left', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.step(DT);
+    hfsm.inputBuffer.push('swipe_up', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.step(DT);
+    hfsm.inputBuffer.push('swipe_down', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.step(DT);
+
+    // Air trick while off-ground after stepping up.
+    for (let i = 0; i < 6; i += 1) {
+      hfsm.step(DT);
+    }
+    hfsm.inputBuffer.push('hold_start', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.step(DT);
+
+    expect(seen.map((s) => s.gesture)).toEqual([
+      'swipe_left',
+      'swipe_up',
+      'swipe_down',
+      'hold_start',
+    ]);
+    expect(seen.every((s) => s.bonusMultiplier === 1.25)).toBe(true);
+    expect(hfsm.getSnapshot().onBeatStreak).toBe(4);
+    // Same pre-allocated payload instance reused across all emissions.
+    expect(refs.every((r) => r === refs[0])).toBe(true);
+
+    // Going off-beat later does not reset existing onBeatStreak.
+    hfsm.setOnBeatWindow(false);
+    hfsm.inputBuffer.push('swipe_right', hfsm.getSnapshot().elapsedRunSec);
+    hfsm.step(DT);
+    expect(hfsm.getSnapshot().onBeatStreak).toBe(4);
+  });
+
+  it('propagates obstacleId on player:vault for vault_box and breakable_billboard', () => {
+    const hfsm = createRunnerHfsm();
+    hfsm.startRun(3);
+    const vaults: Array<{ kind: string; id: string | undefined }> = [];
+    hfsm.eventBus.on('player:vault', (ev) => {
+      vaults.push({ kind: ev.obstacleKind, id: ev.obstacleId });
+    });
+
+    const chunk = makeChunk('c_vault_id', {
+      lengthMeters: 40,
+      obstacles: [
+        {
+          id: 'vault_box_42',
+          kind: 'vault_box',
+          laneMask: LANE_MASK.CENTER,
+          zOffsetMeters: 2,
+          yOffsetMeters: 0,
+          widthMeters: 1.8,
+          heightMeters: 1.0,
+          lengthMeters: 1.2,
+          vaultable: true,
+        },
+        {
+          id: 'billboard_99',
+          kind: 'breakable_billboard',
+          laneMask: LANE_MASK.ALL,
+          zOffsetMeters: 10,
+          yOffsetMeters: 0,
+          widthMeters: 6.6,
+          heightMeters: 3.5,
+          lengthMeters: 1.0,
+        },
+      ],
+    });
+    const active: ActiveChunkEntry[] = [{ chunk, zStartMeters: 0, instanceId: 1 }];
+
+    for (let i = 0; i < 60; i += 1) {
+      hfsm.step(DT, active);
+    }
+
+    expect(vaults).toEqual([
+      { kind: 'vault_box', id: 'vault_box_42' },
+      { kind: 'breakable_billboard', id: 'billboard_99' },
+    ]);
+  });
+
+  it('supports triggerHitStop(durationSec, reason, emitEvent?) overload and non-duplicating triggerTransitionPerfect', () => {
+    const hfsm = createRunnerHfsm();
+    hfsm.startRun(4);
+    let hitStopEvents = 0;
+    let perfectEvents = 0;
+    hfsm.eventBus.on('hitstop:trigger', () => {
+      hitStopEvents += 1;
+    });
+    hfsm.eventBus.on('transition:perfect', () => {
+      perfectEvents += 1;
+    });
+
+    hfsm.triggerHitStop(0.045, 'perfect_transition', false);
+    expect(hfsm.blackboard.hitStop.active).toBe(true);
+    expect(hfsm.blackboard.hitStop.durationSec).toBeCloseTo(0.045, 5);
+    expect(hfsm.blackboard.hitStop.reason).toBe('perfect_transition');
+    expect(hitStopEvents).toBe(0);
+
+    hfsm.triggerHitStop(0.08, 'shield_break');
+    expect(hitStopEvents).toBe(1);
+    expect(hfsm.blackboard.hitStop.durationSec).toBeCloseTo(0.08, 5);
+
+    let startId = '';
+    hfsm.eventBus.on('transition:start', (ev) => {
+      startId = ev.transitionId;
+    });
+    hfsm.triggerTransitionMode('skate', makeSkateTestProfile(), 'CRASH!', 2.0);
+    expect(startId).toBe('tr_parkour_skate');
+
+    const flowBefore = hfsm.getSnapshot().flowScore;
+    expect(hfsm.triggerTransitionPerfect(300, false)).toBe(true);
+    expect(hfsm.getSnapshot().flowScore).toBeGreaterThan(flowBefore);
+    expect(perfectEvents).toBe(0);
+    expect(hitStopEvents).toBe(1);
+  });
+});
+

@@ -66,6 +66,18 @@ export {
 } from './difficulty-curve';
 
 export {
+  StyleRankSystem,
+  DEFAULT_STYLE_RANK_CONFIG,
+  ON_BEAT_BONUS_MULTIPLIER,
+  createStyleRankSystem,
+  type StyleActionKind,
+  type StyleActionOptions,
+  type StyleRankConfig,
+  type StyleRankStateView,
+  type StyleRankSystemOptions,
+} from './style-rank';
+
+export {
   RunnerHfsm,
   DEFAULT_PARKOUR_PROFILE,
   createRunnerHfsm,

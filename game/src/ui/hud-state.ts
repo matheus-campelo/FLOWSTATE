@@ -6,9 +6,11 @@
 
 import type {
   DeathCause,
+  ModalityId,
   PerfMetricsSnapshot,
   PerformanceTier,
   RunnerSnapshot,
+  StyleRank,
 } from '../core/contracts';
 import type { ActiveChunkEntry } from '../core/hfsm';
 import type { ActiveChunkView } from '../render/world-renderer';
@@ -27,7 +29,16 @@ export type UiScreenState = 'title' | 'playing' | 'paused' | 'gameover';
 export type QualitySelection = 'auto' | PerformanceTier;
 
 /** Selos transitórios curtos de ação no HUD. */
-export type UiEventBadgeKind = 'vault' | 'wall_run' | 'near_miss' | 'district';
+export type UiEventBadgeKind =
+  | 'vault'
+  | 'wall_run'
+  | 'near_miss'
+  | 'district'
+  | 'grind'
+  | 'trick'
+  | 'transition'
+  | 'perfect'
+  | 'on_beat';
 
 /** Intervalo mínimo de render em estados ociosos (menu/pausa/resultado) = ~30 fps. */
 export const IDLE_RENDER_INTERVAL_MS = 1000 / 30;
@@ -52,8 +63,20 @@ export const QUALITY_SELECTION_LABELS: Readonly<Record<QualitySelection, string>
   minimal: 'MÍNIMA',
 } as const;
 
+/** Paleta HQ Hi-Fi Rush para o selo de Style Rank (nunca preto puro). */
+export const STYLE_RANK_COLORS: Readonly<
+  Record<StyleRank, { readonly bg: string; readonly fg: string }>
+> = {
+  D: { bg: '#59518a', fg: '#faf8f2' },
+  C: { bg: '#29c7ff', fg: '#171130' },
+  B: { bg: '#00e5b0', fg: '#171130' },
+  A: { bg: '#ffd426', fg: '#171130' },
+  S: { bg: '#ff6b2b', fg: '#faf8f2' },
+  'S+': { bg: '#ff3da5', fg: '#faf8f2' },
+} as const;
+
 /**
- * Máquina de estados enxuta e previsível para o ciclo de telas do M0:
+ * Máquina de estados enxuta e previsível para o ciclo de telas do M0/M1:
  * `title` -> `playing` -> `paused` -> `playing` -> `gameover` -> `playing`.
  */
 export class UiStateMachine {
@@ -167,6 +190,47 @@ export function formatSpeedKmh(speedMps: number): string {
   return `${Math.round(safe * 3.6)} km/h`;
 }
 
+export function formatModalityLabel(modality: ModalityId): string {
+  switch (modality) {
+    case 'skate':
+      return 'SKATE';
+    case 'surf':
+      return 'SURF';
+    case 'snowboard':
+      return 'SNOW';
+    case 'parkour':
+    default:
+      return 'PARKOUR';
+  }
+}
+
+export function formatStyleRankLabel(rank: StyleRank, multiplier: number): string {
+  const safeMult = Number.isFinite(multiplier) && multiplier >= 1 ? Math.round(multiplier) : 1;
+  return `${rank} ×${safeMult}`;
+}
+
+export function formatTrickLabel(trickName: string | null): string {
+  if (trickName === null || trickName.length === 0) {
+    return '';
+  }
+  return trickName.replace(/_/g, ' ').toUpperCase();
+}
+
+export function formatOnBeatPopup(streak: number): string {
+  const safeStreak = Number.isFinite(streak) && streak > 1 ? Math.floor(streak) : 1;
+  return safeStreak > 1 ? `ON BEAT +25% ×${safeStreak}` : 'ON BEAT +25%';
+}
+
+export function computeRatioPercent(ratio: number): number {
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    return 0;
+  }
+  if (ratio >= 1) {
+    return 100;
+  }
+  return Math.round(ratio * 100);
+}
+
 export interface FormattedDeathSummary {
   readonly reasonPtBr: string;
   readonly tipPtBr: string;
@@ -229,6 +293,13 @@ export interface DirtyHudFields {
   isStumbled: boolean;
   styleRank: string;
   comboCount: number;
+  comboMultiplier: number;
+  comboIntensityPct: number;
+  modality: ModalityId;
+  ollieChargePct: number;
+  isGrinding: boolean;
+  activeTrick: string | null;
+  onBeatStreak: number;
 }
 
 export interface DirtyHudChangeFlags {
@@ -239,6 +310,12 @@ export interface DirtyHudChangeFlags {
   speedChanged: boolean;
   stumbleChanged: boolean;
   rankChanged: boolean;
+  comboIntensityChanged: boolean;
+  modalityChanged: boolean;
+  ollieChanged: boolean;
+  grindChanged: boolean;
+  trickChanged: boolean;
+  onBeatStreakChanged: boolean;
   anyChanged: boolean;
 }
 
@@ -257,6 +334,13 @@ export class DirtyHudTracker {
     isStumbled: false,
     styleRank: '',
     comboCount: -1,
+    comboMultiplier: -1,
+    comboIntensityPct: -1,
+    modality: 'parkour',
+    ollieChargePct: -1,
+    isGrinding: false,
+    activeTrick: null,
+    onBeatStreak: -1,
   };
 
   private readonly flags: DirtyHudChangeFlags = {
@@ -267,6 +351,12 @@ export class DirtyHudTracker {
     speedChanged: false,
     stumbleChanged: false,
     rankChanged: false,
+    comboIntensityChanged: false,
+    modalityChanged: false,
+    ollieChanged: false,
+    grindChanged: false,
+    trickChanged: false,
+    onBeatStreakChanged: false,
     anyChanged: false,
   };
 
@@ -281,6 +371,13 @@ export class DirtyHudTracker {
     const stumbled = snapshot.isStumbled;
     const rank = snapshot.styleRank;
     const combo = Math.max(0, Math.floor(snapshot.comboCount));
+    const mult = Math.max(1, Math.round(snapshot.comboMultiplier));
+    const intensityPct = computeRatioPercent(snapshot.comboIntensity);
+    const modality = snapshot.modality;
+    const olliePct = computeRatioPercent(snapshot.ollieChargeRatio);
+    const grinding = snapshot.isGrinding;
+    const trick = snapshot.activeTrick;
+    const beatStreak = Math.max(0, Math.floor(snapshot.onBeatStreak));
 
     const first = !this.initialized;
     this.initialized = true;
@@ -293,7 +390,16 @@ export class DirtyHudTracker {
     f.speedChanged = first || speed !== this.prev.speedKmh;
     f.stumbleChanged = first || stumbled !== this.prev.isStumbled;
     f.rankChanged =
-      first || rank !== this.prev.styleRank || combo !== this.prev.comboCount;
+      first ||
+      rank !== this.prev.styleRank ||
+      combo !== this.prev.comboCount ||
+      mult !== this.prev.comboMultiplier;
+    f.comboIntensityChanged = first || intensityPct !== this.prev.comboIntensityPct;
+    f.modalityChanged = first || modality !== this.prev.modality;
+    f.ollieChanged = first || olliePct !== this.prev.ollieChargePct;
+    f.grindChanged = first || grinding !== this.prev.isGrinding;
+    f.trickChanged = first || trick !== this.prev.activeTrick;
+    f.onBeatStreakChanged = first || beatStreak !== this.prev.onBeatStreak;
 
     f.anyChanged =
       f.distanceChanged ||
@@ -302,7 +408,13 @@ export class DirtyHudTracker {
       f.districtChanged ||
       f.speedChanged ||
       f.stumbleChanged ||
-      f.rankChanged;
+      f.rankChanged ||
+      f.comboIntensityChanged ||
+      f.modalityChanged ||
+      f.ollieChanged ||
+      f.grindChanged ||
+      f.trickChanged ||
+      f.onBeatStreakChanged;
 
     this.prev.distanceInt = dist;
     this.prev.bestInt = best;
@@ -312,6 +424,13 @@ export class DirtyHudTracker {
     this.prev.isStumbled = stumbled;
     this.prev.styleRank = rank;
     this.prev.comboCount = combo;
+    this.prev.comboMultiplier = mult;
+    this.prev.comboIntensityPct = intensityPct;
+    this.prev.modality = modality;
+    this.prev.ollieChargePct = olliePct;
+    this.prev.isGrinding = grinding;
+    this.prev.activeTrick = trick;
+    this.prev.onBeatStreak = beatStreak;
 
     return f;
   }
@@ -330,6 +449,13 @@ export class DirtyHudTracker {
     this.prev.isStumbled = false;
     this.prev.styleRank = '';
     this.prev.comboCount = -1;
+    this.prev.comboMultiplier = -1;
+    this.prev.comboIntensityPct = -1;
+    this.prev.modality = 'parkour';
+    this.prev.ollieChargePct = -1;
+    this.prev.isGrinding = false;
+    this.prev.activeTrick = null;
+    this.prev.onBeatStreak = -1;
   }
 }
 

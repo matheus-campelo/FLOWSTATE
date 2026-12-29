@@ -582,6 +582,18 @@ export interface RunnerSnapshot {
   readonly invulnRemainingSec: number;
   /** Lado da parede durante wall-run ativo, ou `null` quando fora de wall-run. */
   readonly wallRunSide: 'left' | 'right' | null;
+  /** Proporção normalizada de carga do ollie no intervalo `[0, 1]` (M1 Skate). */
+  readonly ollieChargeRatio: number;
+  /** `true` enquanto o corredor está executando grind em corrimão (M1 Skate). */
+  readonly isGrinding: boolean;
+  /** Nome da manobra ativa no ar/grind, ou `null` fora de manobra (M1 Skate). */
+  readonly activeTrick: string | null;
+  /** Intensidade normalizada do combo musical no intervalo `[0, 1]` (M1). */
+  readonly comboIntensity: number;
+  /** Sequência consecutiva de ações acertadas ON BEAT (M1). */
+  readonly onBeatStreak: number;
+  /** Progresso normalizado da transição de modalidade ativa no intervalo `[0, 1]` (M1). */
+  readonly transitionProgress: number;
 }
 
 /** Versão mutável usada apenas pela simulação para atualizar o snapshot in-place (zero-GC). */
@@ -621,6 +633,12 @@ export function createInitialRunnerSnapshot(
     flowScore: 0,
     invulnRemainingSec: 0,
     wallRunSide: null,
+    ollieChargeRatio: 0,
+    isGrinding: false,
+    activeTrick: null,
+    comboIntensity: 0,
+    onBeatStreak: 0,
+    transitionProgress: 0,
   };
 }
 
@@ -800,6 +818,7 @@ export interface GameEventMap {
   'player:vault': {
     readonly obstacleKind: ObstacleKind;
     readonly onBeat: boolean;
+    readonly obstacleId?: string;
   };
   'player:slide': {
     readonly modality: ModalityId;
@@ -810,6 +829,23 @@ export interface GameEventMap {
   };
   'player:wall_run_end': {
     readonly durationSec: number;
+  };
+  'player:grind_start': {
+    readonly modality: ModalityId;
+    readonly railId: string;
+  };
+  'player:grind_end': {
+    readonly modality: ModalityId;
+    readonly durationSec: number;
+  };
+  'player:trick': {
+    readonly modality: ModalityId;
+    readonly trickName: string;
+    readonly points: number;
+    readonly clean: boolean;
+  };
+  'player:ollie_charge': {
+    readonly chargeRatio: number;
   };
   'player:land': {
     readonly impactSpeedMps: number;
@@ -869,6 +905,11 @@ export interface GameEventMap {
     readonly fromModality: ModalityId;
     readonly toModality: ModalityId;
     readonly onomatopoeia: TransitionOnomatopoeia;
+  };
+  'transition:perfect': {
+    readonly fromModality: ModalityId;
+    readonly toModality: ModalityId;
+    readonly bonusPoints: number;
   };
   'transition:complete': {
     readonly transitionId: string;

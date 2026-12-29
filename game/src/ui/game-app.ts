@@ -1,56 +1,75 @@
 /**
- * FLOWSTATE — Orquestrador completo do app (M0 Parkour jogável).
+ * FLOWSTATE — Orquestrador completo do app (M0 Parkour + M1 Skate & Transição Parkour↔Skate).
  *
  * Integra ponta a ponta:
- * - Simulação fixa 60 Hz (`FixedLoop` + `RunnerHfsm` + `DifficultyCurve` + `FloatingOrigin`)
- * - Streaming determinístico (`ChunkStreamer` + `PARKOUR_CHUNKS`) via `ChunkSyncBuffer` (zero-GC)
+ * - Simulação fixa 60 Hz (`FixedLoop` + `RunnerHfsm` + `DifficultyCurve` + `FloatingOrigin` + `StyleRankSystem`)
+ * - Transições de bioma/modalidade (`BiomeTransitionController` Parkour ↔ Skate)
+ * - Streaming determinístico multi-modalidade (`ChunkStreamer` + `PARKOUR_CHUNKS` / `SKATE_CHUNKS`) via `ChunkSyncBuffer` (zero-GC)
  * - Controles touch retrato & teclado (`InputBuffer` + `TouchGestureRecognizer`)
- * - Renderização Three.js cel-shading (`WorldRenderer` + `AdaptiveQualityController` + `PerfMonitor`)
- * - Áudio sintetizado (`SfxSynth`) + Haptics/lifecycle Capacitor (`PlatformBridge` não-bloqueante)
+ * - Renderização Three.js cel-shading (`WorldRenderer` + halftone inline + `ORLA_SKATE_PALETTE` + `VfxPool`)
+ * - Áudio sintetizado (`SfxSynth`) + trilha vertical 126 BPM (`RhythmEngine`) + Haptics/lifecycle Capacitor
  * - UI HQ (`GameHud`) com economia térmica (~30 fps fora de corrida)
  * - API tipada `window.__FLOWSTATE_DEBUG__` para `visual-qa.mjs`
  */
 
-import { SfxSynth } from '../audio';
+import { RhythmEngine, SfxSynth } from '../audio';
 import {
   DEFAULT_CONTROL_CONFIG,
+  DEFAULT_MUSIC_BPM,
   DEFAULT_SAWTOOTH_CONFIG,
-  FIXED_TIMESTEP_SEC,
-  TouchGestureRecognizer,
-  InputBuffer,
+  DifficultyCurve,
   EventBus,
+  FIXED_TIMESTEP_SEC,
   FixedLoop,
   FloatingOrigin,
-  DifficultyCurve,
+  InputBuffer,
   RunnerHfsm,
+  StyleRankSystem,
+  TouchGestureRecognizer,
   attachKeyboardHandlers,
   attachPointerHandlers,
   createInitialPerfMetricsSnapshot,
+  createInitialRunnerSnapshot,
   createLocalBestStore,
   type DeathCauseCode,
   type GestureType,
   type IHapticsProvider,
+  type ModalityId,
   type MutablePerfMetricsSnapshot,
+  type MutableRunnerSnapshot,
   type PerfMetricsSnapshot,
   type PerformanceTier,
   type RunnerSnapshot,
+  type StyleActionOptions,
+  type TransitionOnomatopoeia,
 } from '../core';
 import {
   PARKOUR_BREATHER_CHUNK,
   PARKOUR_CHUNKS,
   PARKOUR_PORTAL_CHUNK,
   PARKOUR_PROFILE,
-} from '../modes/parkour';
+  PARKOUR_TO_SKATE_TRANSITION_CHUNK,
+  SKATE_BREATHER_CHUNK,
+  SKATE_CHUNKS,
+  SKATE_PORTAL_CHUNK,
+  SKATE_PROFILE,
+  SKATE_TO_PARKOUR_TRANSITION_CHUNK,
+} from '../modes';
 import {
   URBAN_PALETTE,
   WorldRenderer,
   type DebugSceneInfo,
 } from '../render';
-import { ChunkStreamer } from '../track';
+import {
+  BiomeTransitionController,
+  ChunkStreamer,
+  resolveTransitionOnomatopoeia,
+} from '../track';
 import { GameHud, type HudSyncOptions } from './hud';
 import {
   ChunkSyncBuffer,
   UiStateMachine,
+  formatTrickLabel,
   shouldRenderFrameForState,
   type QualitySelection,
   type UiScreenState,
@@ -92,6 +111,9 @@ export interface FlowstateDebugApi {
   stepSimulation: (steps?: number) => void;
   getColdStartMs: () => number;
   triggerPortal: () => void;
+  triggerTransitionToSkate: () => void;
+  skipToSkateChunk: (options?: { readonly breatherOnly?: boolean }) => void;
+  setBiomeBlend: (blend01: number) => void;
 }
 
 declare global {
@@ -109,6 +131,16 @@ export interface GameAppOptions {
 const MAX_ACTIVE_CHUNKS = 12;
 const STREAM_LOOK_AHEAD_METERS = 160;
 const DEFAULT_SEED = 20261229;
+const FIRST_TRANSITION_SEC = 25;
+const TRANSITION_CYCLE_SEC = 40;
+const TRANSITION_DURATION_SEC = 5.0;
+const PERFECT_TRANSITION_GESTURES: readonly GestureType[] = [
+  'tap',
+  'swipe_up',
+  'swipe_down',
+  'swipe_left',
+  'swipe_right',
+];
 
 function shouldAutoEnableBenchmark(): boolean {
   if (typeof window === 'undefined') {
@@ -122,6 +154,32 @@ function shouldAutoEnableBenchmark(): boolean {
   }
 }
 
+function profileForModality(modality: ModalityId) {
+  return modality === 'skate' ? SKATE_PROFILE : PARKOUR_PROFILE;
+}
+
+function transitionChunkFor(toModality: ModalityId) {
+  return toModality === 'skate'
+    ? PARKOUR_TO_SKATE_TRANSITION_CHUNK
+    : SKATE_TO_PARKOUR_TRANSITION_CHUNK;
+}
+
+function transitionSubtitleFor(toModality: ModalityId): string {
+  return toModality === 'skate' ? 'ORLA · SKATE' : 'PARQUE · PARKOUR';
+}
+
+function chunkHasBreakableBillboard(chunk: {
+  readonly obstacles: readonly { readonly kind: string }[];
+}): boolean {
+  const obstacles = chunk.obstacles;
+  for (let i = 0; i < obstacles.length; i += 1) {
+    if (obstacles[i]?.kind === 'breakable_billboard') {
+      return true;
+    }
+  }
+  return false;
+}
+
 export class GameApp {
   private readonly container: HTMLElement;
   private readonly shell: HTMLDivElement;
@@ -133,16 +191,23 @@ export class GameApp {
   private readonly gestureRecognizer: TouchGestureRecognizer;
   private readonly floatingOrigin: FloatingOrigin;
   private readonly difficultyCurve: DifficultyCurve;
+  private readonly styleRank: StyleRankSystem;
+  private readonly transitionController: BiomeTransitionController;
   private readonly hfsm: RunnerHfsm;
   private readonly chunkStreamer: ChunkStreamer;
   private readonly chunkSync: ChunkSyncBuffer;
   private readonly worldRenderer: WorldRenderer;
   private readonly sfx: SfxSynth;
+  private readonly rhythm: RhythmEngine;
   private readonly hud: GameHud;
   private readonly uiState: UiStateMachine;
 
   private readonly perfMetricsScratch: MutablePerfMetricsSnapshot =
     createInitialPerfMetricsSnapshot('high');
+  private readonly hudSnapshot: MutableRunnerSnapshot = createInitialRunnerSnapshot(
+    0,
+    DEFAULT_CONTROL_CONFIG.steppedAnimation15Fps,
+  );
   private readonly hudSyncScratch: {
     -readonly [K in keyof HudSyncOptions]: HudSyncOptions[K];
   } = {
@@ -156,6 +221,7 @@ export class GameApp {
   };
   private readonly sfxLandOptionsScratch: { volume: number } = { volume: 0.7 };
   private readonly sfxCoinOptionsScratch: { pan: number } = { pan: 0 };
+  private readonly styleActionScratch: { onBeat: boolean } = { onBeat: false };
   private readonly isCollectibleCollectedBound = (
     instanceId: number,
     collectibleIndex: number,
@@ -183,6 +249,16 @@ export class GameApp {
   private beatAccumSec = 0;
   private lastComboRankOrder = 0;
   private portalScheduledForCycle = false;
+  private manualBiomeBlend: number | null = null;
+  private lastWarmupItems = 0;
+  private handlingTransitionStart = false;
+  private handlingHitStop = false;
+  private handlingTransitionPerfect = false;
+  private perfectFeedbackShownForTransition = false;
+  private pendingTransitionModality: ModalityId | null = null;
+  private pendingTransitionOnomatopoeia: TransitionOnomatopoeia = 'CRASH!';
+  private lastTransitionToModality: ModalityId = 'skate';
+  private crossedTransitionChunkInstanceId = -1;
 
   constructor(options: GameAppOptions) {
     this.container = options.container;
@@ -215,6 +291,8 @@ export class GameApp {
       ...DEFAULT_SAWTOOTH_CONFIG,
       portalTriggeredByTrack: true,
     });
+    // Sem passar `eventBus` para evitar emissão duplicada de `style:rank_change` com a HFSM.
+    this.styleRank = new StyleRankSystem();
     this.hfsm = new RunnerHfsm({
       profile: PARKOUR_PROFILE,
       eventBus: this.eventBus,
@@ -226,7 +304,7 @@ export class GameApp {
       steppedAnimEnabled: this.steppedAnimEnabled,
     });
 
-    // 2. Streaming determinístico de chunks + buffer zero-GC
+    // 2. Streaming determinístico multi-modalidade (Parkour + Skate) + buffer zero-GC
     this.chunkStreamer = new ChunkStreamer({
       seed: this.currentSeed,
       profile: PARKOUR_PROFILE,
@@ -236,10 +314,38 @@ export class GameApp {
       maxActiveSlots: MAX_ACTIVE_CHUNKS,
       lookAheadMeters: STREAM_LOOK_AHEAD_METERS,
     });
+    this.chunkStreamer.registerModalityChunks('parkour', {
+      chunks: PARKOUR_CHUNKS,
+      breatherChunk: PARKOUR_BREATHER_CHUNK,
+      portalChunk: PARKOUR_PORTAL_CHUNK,
+      profile: PARKOUR_PROFILE,
+    });
+    this.chunkStreamer.registerModalityChunks('skate', {
+      chunks: SKATE_CHUNKS,
+      breatherChunk: SKATE_BREATHER_CHUNK,
+      portalChunk: SKATE_PORTAL_CHUNK,
+      profile: SKATE_PROFILE,
+    });
     this.chunkSync = new ChunkSyncBuffer(MAX_ACTIVE_CHUNKS, PARKOUR_BREATHER_CHUNK);
     this.syncChunks(false);
 
-    // 3. Renderizador Three.js cel-shading alinhado com laneWidthMeters do perfil Parkour
+    // 3. Controlador de transição entre biomas (1ª transição ~25 s, ciclo 40 s)
+    this.transitionController = new BiomeTransitionController({
+      config: {
+        initialModality: 'parkour',
+        modalityCycle: ['parkour', 'skate'],
+        firstTransitionSec: FIRST_TRANSITION_SEC,
+        cycleIntervalSec: TRANSITION_CYCLE_SEC,
+        transitionDurationSec: TRANSITION_DURATION_SEC,
+      },
+      eventBus: this.eventBus,
+      onWarmupStep: (itemsThisFrame, completedItems) => {
+        // Warmup fatiado (1–2 obj/frame) sem alocar nem travar frame.
+        this.lastWarmupItems = completedItems + itemsThisFrame * 0;
+      },
+    });
+
+    // 4. Renderizador Three.js cel-shading alinhado com laneWidthMeters canônico (2,2 m)
     this.worldRenderer = new WorldRenderer(this.canvas, {
       laneWidthMeters: PARKOUR_PROFILE.laneWidthMeters,
       initialTier: 'high',
@@ -249,10 +355,17 @@ export class GameApp {
     this.worldRenderer.syncSnapshot(this.hfsm.getSnapshot());
     this.worldRenderer.syncActiveChunks(this.chunkSync.getViews());
 
-    // 4. Áudio WebAudio sintetizado
+    // 5. Áudio WebAudio sintetizado (SFX + trilha vertical 126 BPM)
     this.sfx = new SfxSynth({ muted: this.muted });
+    this.rhythm = new RhythmEngine({
+      bpm: DEFAULT_MUSIC_BPM,
+      masterVolume: 0.55,
+      muted: this.muted,
+      onBeatToleranceSec: 0.12,
+    });
+    this.hfsm.setOnBeatCheck(() => this.rhythm.isOnBeat());
 
-    // 5. Máquina de estados e HUD HQ
+    // 6. Máquina de estados e HUD HQ
     this.uiState = new UiStateMachine();
     this.hud = new GameHud({
       onStartRun: () => this.handleStartRun(),
@@ -269,25 +382,25 @@ export class GameApp {
     });
     this.shell.appendChild(this.hud.root);
 
-    // 6. Eventos, input e resize
+    // 7. Eventos, input e resize
     this.bindSimulationEvents();
     this.bindInputHandlers();
     this.bindResizeHandler();
     this.exposeDebugApi();
 
-    // 7. Sincroniza UI inicial e renderiza primeiro frame jogável medindo coldStartMs
+    // 8. Sincroniza UI inicial e renderiza primeiro frame jogável medindo coldStartMs
     // Garante que a tela título a 30 fps nunca alimente o PerfMonitor / auto-downgrade.
     this.syncPerfSamplingState();
     this.syncHud(0);
     this.renderOnce(0);
     this.recordFirstPlayableFrame();
 
-    // 8. Plataforma mobile (Capacitor) iniciada de forma não-bloqueante para cold start rápido
+    // 9. Plataforma mobile (Capacitor) iniciada de forma não-bloqueante para cold start rápido
     if (options.platformInit !== undefined) {
       void this.initPlatformAsync(options.platformInit);
     }
 
-    // 9. Inicia loop principal
+    // 10. Inicia loop principal
     this.lastRafMs = this.nowMs();
     this.lastRenderMs = this.lastRafMs;
     this.rafId = window.requestAnimationFrame(this.onRafFrame);
@@ -317,6 +430,224 @@ export class GameApp {
     }
   }
 
+  private styleActionOptions(onBeat: boolean): StyleActionOptions {
+    this.styleActionScratch.onBeat = onBeat;
+    return this.styleActionScratch;
+  }
+
+  private copySnapshotWithStyle(src: RunnerSnapshot): RunnerSnapshot {
+    const out = this.hudSnapshot;
+    const hfsmFlowScore = src.flowScore;
+    out.distanceMeters = src.distanceMeters;
+    out.originOffsetMeters = src.originOffsetMeters;
+    out.laneIndex = src.laneIndex;
+    out.lateralX = src.lateralX;
+    out.y = src.y;
+    out.vy = src.vy;
+    out.speedMps = src.speedMps;
+    out.modality = src.modality;
+    out.locomotion = src.locomotion;
+    out.isStumbled = src.isStumbled;
+    out.stumbleRemainingSec = src.stumbleRemainingSec;
+    out.coins = src.coins;
+    out.bestDistanceMeters = src.bestDistanceMeters;
+    out.districtIndex = src.districtIndex;
+    out.isInBreather = src.isInBreather;
+    out.deathCause = src.deathCause;
+    out.steppedAnimEnabled = src.steppedAnimEnabled;
+    out.beatPhase = src.beatPhase;
+    out.styleRank = src.styleRank;
+    out.comboCount = src.comboCount;
+    out.comboMultiplier = src.comboMultiplier;
+    out.activeTransitionId = src.activeTransitionId;
+    out.elapsedRunSec = src.elapsedRunSec;
+    out.flowScore = src.flowScore;
+    out.invulnRemainingSec = src.invulnRemainingSec;
+    out.wallRunSide = src.wallRunSide;
+    out.ollieChargeRatio = src.ollieChargeRatio;
+    out.isGrinding = src.isGrinding;
+    out.activeTrick = src.activeTrick;
+    out.comboIntensity = src.comboIntensity;
+    out.onBeatStreak = src.onBeatStreak;
+    out.transitionProgress = src.transitionProgress;
+
+    this.styleRank.copyToSnapshot(out);
+    if (hfsmFlowScore > out.flowScore) {
+      out.flowScore = hfsmFlowScore;
+    }
+    return out;
+  }
+
+  private checkPerfectTransitionInput(): void {
+    if (
+      this.transitionController.getPhase() !== 'transitioning' ||
+      !this.transitionController.isPerfectWindowOpen()
+    ) {
+      return;
+    }
+    let hasGesture = false;
+    for (let i = 0; i < PERFECT_TRANSITION_GESTURES.length; i += 1) {
+      const gesture = PERFECT_TRANSITION_GESTURES[i];
+      if (gesture !== undefined && this.inputBuffer.hasPending(gesture)) {
+        hasGesture = true;
+        break;
+      }
+    }
+    if (!hasGesture) {
+      return;
+    }
+    this.triggerPerfectTransition();
+  }
+
+  private triggerPerfectTransition(): void {
+    if (this.handlingTransitionPerfect) {
+      return;
+    }
+    this.handlingTransitionPerfect = true;
+    try {
+      const bonus = this.transitionController.tryTriggerPerfectTiming();
+      if (bonus > 0) {
+        this.hfsm.triggerTransitionPerfect(bonus, false);
+      }
+    } finally {
+      this.handlingTransitionPerfect = false;
+    }
+  }
+
+  private checkTransitionChunkCrossing(): void {
+    const bb = this.hfsm.blackboard;
+    if (!bb.runActive) {
+      return;
+    }
+    const entries = this.chunkSync.getEntries();
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      if (entry === undefined) continue;
+      const toModality = entry.chunk.transitionToModality;
+      if (toModality === undefined) continue;
+      const zStart = entry.zStartMeters;
+      const zEnd = zStart + entry.chunk.lengthMeters;
+      if (bb.worldZ < zStart || bb.worldZ >= zEnd) continue;
+      const instId = entry.instanceId ?? -1;
+      if (instId >= 0 && instId === this.crossedTransitionChunkInstanceId) continue;
+
+      this.crossedTransitionChunkInstanceId = instId;
+      const fromModality: ModalityId = toModality === 'skate' ? 'parkour' : 'skate';
+      const onomatopoeia =
+        this.pendingTransitionModality === toModality
+          ? this.pendingTransitionOnomatopoeia
+          : (entry.chunk.transitionOnomatopoeia ??
+            resolveTransitionOnomatopoeia(fromModality, toModality));
+      this.applyModalityTransitionEffects(
+        fromModality,
+        toModality,
+        onomatopoeia,
+        chunkHasBreakableBillboard(entry.chunk),
+      );
+      break;
+    }
+  }
+
+  private applyModalityTransitionEffects(
+    _fromModality: ModalityId,
+    toModality: ModalityId,
+    onomatopoeia: TransitionOnomatopoeia,
+    hasBreakableBillboard = chunkHasBreakableBillboard(transitionChunkFor(toModality)),
+  ): void {
+    const s = this.hfsm.getSnapshot();
+    this.pendingTransitionModality = null;
+    this.lastTransitionToModality = toModality;
+    this.rhythm.setActiveModality(toModality, true);
+
+    if (!this.hfsm.isTransitionModeActive()) {
+      const prevGuard = this.handlingTransitionStart;
+      this.handlingTransitionStart = true;
+      try {
+        this.hfsm.triggerTransitionMode(
+          toModality,
+          profileForModality(toModality),
+          onomatopoeia,
+          TRANSITION_DURATION_SEC,
+        );
+      } finally {
+        this.handlingTransitionStart = prevGuard;
+      }
+    }
+
+    this.sfx.stopLoop('wall_run_loop');
+    this.sfx.stopLoop('grind_loop');
+    this.sfx.play(toModality === 'skate' ? 'transition_crash' : 'transition_drop');
+    this.triggerHaptic('heavy');
+
+    // Onomatopeia 3D ("CRASH!"/"DROP!") fica no starburst da pista; HUD mostra subtítulo limpo.
+    this.hud.showTransitionBanner(transitionSubtitleFor(toModality), {
+      durationSec: 1.9,
+    });
+    // Quando o chunk possui `breakable_billboard`, starburst 3D + estilhaços estouram apenas no impacto (`player:vault`).
+    if (!hasBreakableBillboard) {
+      this.worldRenderer.vfxPool.emitOnomatopoeia(
+        onomatopoeia,
+        s.lateralX,
+        s.y + 1.9,
+        -4.0,
+      );
+      this.worldRenderer.vfxPool.emitBillboardBurst(
+        s.lateralX,
+        s.y + 1.1,
+        -3.0,
+        12,
+      );
+      this.worldRenderer.triggerCameraPunch(0.75, 4.0);
+    }
+  }
+
+  private executeTransitionStart(
+    fromModality: ModalityId,
+    toModality: ModalityId,
+    onomatopoeia: TransitionOnomatopoeia,
+  ): void {
+    const s = this.hfsm.getSnapshot();
+    const speed = Math.max(profileForModality(fromModality).baseSpeedMps, s.speedMps);
+    const trChunk = transitionChunkFor(toModality);
+
+    this.perfectFeedbackShownForTransition = false;
+    this.pendingTransitionModality = toModality;
+    this.pendingTransitionOnomatopoeia = onomatopoeia;
+
+    if (!this.chunkStreamer.hasPendingTransition()) {
+      this.chunkStreamer.queueTransitionChunk(trChunk, toModality, speed);
+    }
+
+    // Só troca o MovementProfile quando o jogador cruzar fisicamente o chunk de transição,
+    // evitando perfil de Skate em plena pista de Parkour.
+    const entries = this.chunkSync.getEntries();
+    let insideTransitionChunk = false;
+    let insideHasBillboard = false;
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      if (entry === undefined) continue;
+      if (
+        entry.chunk.transitionToModality === toModality &&
+        this.hfsm.blackboard.worldZ >= entry.zStartMeters &&
+        this.hfsm.blackboard.worldZ < entry.zStartMeters + entry.chunk.lengthMeters
+      ) {
+        insideTransitionChunk = true;
+        insideHasBillboard = chunkHasBreakableBillboard(entry.chunk);
+        this.crossedTransitionChunkInstanceId = entry.instanceId ?? -1;
+        break;
+      }
+    }
+
+    if (insideTransitionChunk) {
+      this.applyModalityTransitionEffects(
+        fromModality,
+        toModality,
+        onomatopoeia,
+        insideHasBillboard,
+      );
+    }
+  }
+
   private bindSimulationEvents(): void {
     const bus = this.eventBus;
 
@@ -325,17 +656,42 @@ export class GameApp {
         this.sfx.play('jump');
         this.triggerHaptic('light');
       }),
-      bus.on('player:vault', () => {
+      bus.on('player:vault', (ev) => {
+        const s = this.hfsm.getSnapshot();
+        if (ev.obstacleKind === 'breakable_billboard') {
+          this.styleRank.registerAction(
+            'breakable_billboard',
+            this.styleActionOptions(ev.onBeat),
+          );
+          this.sfx.play('transition_crash');
+          this.triggerHaptic('heavy');
+          const impactOnomatopoeia: TransitionOnomatopoeia =
+            this.lastTransitionToModality === 'parkour' ? 'DROP!' : 'CRASH!';
+          this.worldRenderer.breakBillboard(
+            s.lateralX,
+            s.y + 1.0,
+            -2.0,
+            impactOnomatopoeia,
+            ev.obstacleId,
+          );
+          // O starburst 3D "CRASH!" já sai em breakBillboard; HUD exibe subtítulo curto da zona.
+          this.hud.showTransitionBanner(
+            transitionSubtitleFor(this.lastTransitionToModality),
+            { durationSec: 1.4 },
+          );
+          return;
+        }
+        this.styleRank.registerAction('vault', this.styleActionOptions(ev.onBeat));
         this.sfx.play('vault');
         this.triggerHaptic('medium');
         this.hud.showEventBadge('vault', 'VAULT!', 0.72);
-        const s = this.hfsm.getSnapshot();
         this.worldRenderer.spawnBurst(s.lateralX, s.y + 0.6, 0, URBAN_PALETTE.accentOrange, 8);
       }),
       bus.on('player:slide', () => {
         this.sfx.play('slide');
       }),
       bus.on('player:wall_run_start', () => {
+        this.styleRank.registerAction('wall_run', this.styleActionOptions(this.rhythm.isOnBeat()));
         this.sfx.play('wall_run_start');
         this.sfx.play('wall_run_loop');
         this.triggerHaptic('light');
@@ -344,10 +700,38 @@ export class GameApp {
       bus.on('player:wall_run_end', () => {
         this.sfx.stopLoop('wall_run_loop');
       }),
+      bus.on('player:grind_start', () => {
+        this.styleRank.registerAction('grind', this.styleActionOptions(this.rhythm.isOnBeat()));
+        this.sfx.play('grind_loop');
+        this.triggerHaptic('light');
+        this.hud.showEventBadge('grind', 'GRIND!', 0.65);
+      }),
+      bus.on('player:grind_end', () => {
+        this.sfx.stopLoop('grind_loop');
+      }),
+      bus.on('player:trick', (ev) => {
+        this.styleRank.registerAction('trick', this.styleActionOptions(this.rhythm.isOnBeat()));
+        this.sfx.play('trick');
+        this.triggerHaptic('medium');
+        const label = formatTrickLabel(ev.trickName) || 'TRICK!';
+        this.hud.showEventBadge('trick', label, 0.85);
+        const s = this.hfsm.getSnapshot();
+        this.worldRenderer.spawnBurst(
+          s.lateralX,
+          s.y + 0.9,
+          0,
+          URBAN_PALETTE.accentMagenta,
+          8,
+        );
+      }),
       bus.on('player:land', (ev) => {
         this.sfxLandOptionsScratch.volume = Math.min(1, ev.impactSpeedMps / 16);
         this.sfx.play('land', this.sfxLandOptionsScratch);
         if (ev.perfect) {
+          this.styleRank.registerAction(
+            'landing_perfect',
+            this.styleActionOptions(ev.onBeat),
+          );
           const s = this.hfsm.getSnapshot();
           this.worldRenderer.spawnBurst(s.lateralX, 0.1, 0, URBAN_PALETTE.electricCyan, 6);
         }
@@ -358,32 +742,44 @@ export class GameApp {
           ev.kind === 'flow_orb' ? 'flow_orb' : 'coin',
           this.sfxCoinOptionsScratch,
         );
+        this.styleRank.registerAction(
+          ev.kind === 'flow_orb' ? 'flow_orb' : 'coin',
+          this.styleActionOptions(false),
+        );
         const s = this.hfsm.getSnapshot();
         const color =
           ev.kind === 'flow_orb' ? URBAN_PALETTE.electricCyan : URBAN_PALETTE.coinYellow;
         this.worldRenderer.spawnBurst(s.lateralX, s.y + 0.85, 0, color, 5);
       }),
       bus.on('player:near_miss', () => {
+        this.styleRank.registerAction('near_miss', this.styleActionOptions(this.rhythm.isOnBeat()));
         this.sfx.play('near_miss');
         this.triggerHaptic('selection');
-        this.hud.showEventBadge('near_miss', 'QUASE!', 0.72);
+        this.hud.showEventBadge('near_miss', 'RASPÃO!', 0.72);
       }),
       bus.on('player:stumble', () => {
+        this.styleRank.breakCombo();
+        this.sfx.stopLoop('grind_loop');
         this.sfx.play('stumble');
         this.triggerHaptic('warning');
         this.worldRenderer.triggerCameraPunch(0.65, 2.2);
         const s = this.hfsm.getSnapshot();
         this.worldRenderer.spawnBurst(s.lateralX, s.y + 0.9, 0, URBAN_PALETTE.dangerRed, 9);
+        this.worldRenderer.vfxPool.emitFallStars(s.lateralX, s.y + 1.5, 0);
       }),
       bus.on('player:death', () => {
+        this.styleRank.breakCombo();
         this.sfx.stopLoop('wall_run_loop');
+        this.sfx.stopLoop('grind_loop');
         this.sfx.play('death');
         this.triggerHaptic('error');
         this.worldRenderer.triggerCameraPunch(0.95, 4.0);
         const s = this.hfsm.getSnapshot();
         this.worldRenderer.spawnBurst(s.lateralX, s.y + 1.0, 0, URBAN_PALETTE.coinYellow, 14);
+        this.worldRenderer.vfxPool.emitFallStars(s.lateralX, s.y + 1.5, 0);
       }),
       bus.on('run:end', (ev) => {
+        this.rhythm.setPaused(true);
         this.lastRunWasNewRecord =
           ev.distanceMeters > this.runStartBestMeters && ev.distanceMeters >= 1;
         this.uiState.enterGameOver();
@@ -412,6 +808,59 @@ export class GameApp {
           this.sfx.play('rank_up');
         }
         this.lastComboRankOrder = order;
+      }),
+      bus.on('transition:start', (ev) => {
+        if (this.handlingTransitionStart) {
+          return;
+        }
+        this.handlingTransitionStart = true;
+        try {
+          this.executeTransitionStart(
+            ev.fromModality,
+            ev.toModality,
+            ev.onomatopoeia,
+          );
+        } finally {
+          this.handlingTransitionStart = false;
+        }
+      }),
+      bus.on('transition:perfect', () => {
+        if (this.perfectFeedbackShownForTransition) {
+          return;
+        }
+        this.perfectFeedbackShownForTransition = true;
+        this.styleRank.registerAction(
+          'transition_perfect',
+          this.styleActionOptions(this.rhythm.isOnBeat()),
+        );
+        this.sfx.play('rank_up');
+        this.triggerHaptic('success');
+        this.hud.showTransitionPerfect(1.4);
+      }),
+      bus.on('transition:complete', (ev) => {
+        this.pendingTransitionModality = null;
+        this.perfectFeedbackShownForTransition = false;
+        this.chunkStreamer.setActiveModality(ev.toModality);
+        if (this.manualBiomeBlend === null) {
+          this.worldRenderer.setTransitionBlend(ev.toModality === 'skate' ? 1 : 0);
+        }
+      }),
+      bus.on('hitstop:trigger', (ev) => {
+        // Evita loop infinito quando o próprio RunnerHfsm emite `hitstop:trigger`
+        // (bb.hitStop.active já é true antes da emissão interna).
+        if (this.handlingHitStop || this.hfsm.blackboard.hitStop.active) {
+          return;
+        }
+        this.handlingHitStop = true;
+        try {
+          this.hfsm.triggerHitStop(ev.reason, ev.durationSec, false);
+        } finally {
+          this.handlingHitStop = false;
+        }
+      }),
+      bus.on('rhythm:on_beat', () => {
+        this.sfx.play('on_beat');
+        this.hud.showOnBeatPopup(this.hfsm.blackboard.onBeatStreak, 0.65);
       }),
     );
   }
@@ -471,6 +920,7 @@ export class GameApp {
 
   private unlockAudio(): void {
     void this.sfx.unlock();
+    void this.rhythm.initialize();
   }
 
   private handleStartRun(seed?: number): void {
@@ -488,24 +938,44 @@ export class GameApp {
   private startNewRun(seed: number): void {
     this.currentSeed = seed;
     this.debugCameraPose = null;
+    this.manualBiomeBlend = null;
     this.lastRunWasNewRecord = false;
     this.lastComboRankOrder = 0;
     this.beatAccumSec = 0;
     this.portalScheduledForCycle = false;
+    this.handlingTransitionStart = false;
+    this.handlingHitStop = false;
+    this.handlingTransitionPerfect = false;
+    this.perfectFeedbackShownForTransition = false;
+    this.pendingTransitionModality = null;
+    this.pendingTransitionOnomatopoeia = 'CRASH!';
+    this.lastTransitionToModality = 'skate';
+    this.crossedTransitionChunkInstanceId = -1;
+    this.lastWarmupItems = 0;
 
     this.fixedLoop.reset();
     this.gestureRecognizer.reset();
+    this.styleRank.reset();
+    this.transitionController.reset();
     this.sfx.stopAll();
     this.hud.clearEventBadges();
 
     this.runStartBestMeters = this.hfsm.bestStore.getBest();
+    this.chunkStreamer.setActiveModality('parkour');
     this.chunkStreamer.reset(seed);
+    this.hfsm.setProfile(PARKOUR_PROFILE);
     this.hfsm.startRun(seed);
     this.syncChunks(false);
 
+    this.rhythm.setActiveModality('parkour', false);
+    this.rhythm.setComboIntensity(0);
+    this.rhythm.setPaused(false);
+    this.rhythm.start();
+
+    this.worldRenderer.reset();
+    this.worldRenderer.setTransitionBlend(0);
     this.worldRenderer.syncSnapshot(this.hfsm.getSnapshot());
     this.worldRenderer.syncActiveChunks(this.chunkSync.getViews());
-    this.worldRenderer.reset();
 
     this.uiState.startRun();
     this.syncPerfSamplingState();
@@ -519,6 +989,8 @@ export class GameApp {
       return;
     }
     this.sfx.stopLoop('wall_run_loop');
+    this.sfx.stopLoop('grind_loop');
+    this.rhythm.setPaused(true);
     this.uiState.pause();
     this.syncPerfSamplingState();
     this.syncHud(0);
@@ -532,6 +1004,7 @@ export class GameApp {
     this.fixedLoop.reset();
     this.gestureRecognizer.reset();
     this.inputBuffer.clear();
+    this.rhythm.setPaused(false);
     this.lastRafMs = this.nowMs();
     this.uiState.resume();
     this.syncPerfSamplingState();
@@ -551,21 +1024,36 @@ export class GameApp {
   private handleReturnToTitle(): void {
     this.sfx.play('ui_tap');
     this.sfx.stopAll();
+    this.rhythm.stop();
     this.hud.clearEventBadges();
     this.debugCameraPose = null;
+    this.manualBiomeBlend = null;
     this.portalScheduledForCycle = false;
+    this.handlingTransitionStart = false;
+    this.handlingHitStop = false;
+    this.handlingTransitionPerfect = false;
+    this.perfectFeedbackShownForTransition = false;
+    this.pendingTransitionModality = null;
+    this.pendingTransitionOnomatopoeia = 'CRASH!';
+    this.lastTransitionToModality = 'skate';
+    this.crossedTransitionChunkInstanceId = -1;
     this.fixedLoop.reset();
     this.gestureRecognizer.reset();
+    this.styleRank.reset();
+    this.transitionController.reset();
+    this.chunkStreamer.setActiveModality('parkour');
     this.chunkStreamer.reset(this.currentSeed);
+    this.hfsm.setProfile(PARKOUR_PROFILE);
     this.hfsm.startRun(this.currentSeed);
     // Pausa corrida imediatamente para avatar ficar vivo no ponto inicial atrás do FTUE.
     this.hfsm.blackboard.runActive = false;
     this.hfsm.blackboard.speedMps = 0;
     this.hfsm.step(0);
     this.syncChunks(false);
+    this.worldRenderer.reset();
+    this.worldRenderer.setTransitionBlend(0);
     this.worldRenderer.syncSnapshot(this.hfsm.getSnapshot());
     this.worldRenderer.syncActiveChunks(this.chunkSync.getViews());
-    this.worldRenderer.reset();
     this.uiState.returnToTitle();
     this.syncPerfSamplingState();
     this.syncHud(0);
@@ -608,6 +1096,7 @@ export class GameApp {
     this.unlockAudio();
     this.muted = !this.muted;
     this.sfx.setMuted(this.muted);
+    this.rhythm.setMuted(this.muted);
     if (!this.muted) {
       this.sfx.play('ui_tap');
     }
@@ -665,7 +1154,7 @@ export class GameApp {
       // Avatar vivo sutilmente no modo FTUE (sem avançar corrida).
       this.elapsedVisualSec += renderDtSec;
       this.beatAccumSec += renderDtSec;
-      this.hfsm.setBeatPhase((this.beatAccumSec * 126) / 60);
+      this.hfsm.setBeatPhase((this.beatAccumSec * DEFAULT_MUSIC_BPM) / 60);
     }
 
     this.renderOnce(renderDtSec);
@@ -673,31 +1162,66 @@ export class GameApp {
   };
 
   private stepSimulationFixed(dtSec: number): void {
-    // Pulso rítmico base de 126 BPM para elementos emissivos e fone do avatar.
-    this.beatAccumSec += dtSec;
-    this.hfsm.setBeatPhase((this.beatAccumSec * 126) / 60);
+    // 1. Relógio rítmico vertical a 126 BPM.
+    this.rhythm.update(dtSec);
+    this.hfsm.setBeatPhase(this.rhythm.getBeatPhase());
 
-    // Sincroniza slots atuais antes do step de física/colisão.
+    // 2. Sincroniza slots atuais e verifica janela de transição perfeita antes da HFSM consumir input.
     this.syncChunks(false);
+    this.checkPerfectTransitionInput();
     this.hfsm.step(dtSec, this.chunkSync.getEntries());
 
-    // Rebasing sincronizado de Floating Origin (1000 m).
+    // 3. Rebasing sincronizado de Floating Origin (1000 m).
     const shiftMeters = this.hfsm.getLastOriginShiftMeters();
     if (shiftMeters > 0) {
       this.chunkStreamer.shiftOrigin(shiftMeters);
       this.worldRenderer.shiftOrigin(shiftMeters);
     }
 
-    // Atualiza streaming à frente conforme velocidade e banda sawtooth.
-    const diffState = this.hfsm.getDifficultyState();
+    // 4. Sistema de Style Rank + combo intensity para música/VFX (zero alocação).
     const bb = this.hfsm.blackboard;
-    const streamSpeedMps = Math.max(PARKOUR_PROFILE.baseSpeedMps, bb.speedMps);
+    if (bb.isGrinding) {
+      this.styleRank.addGrindTime(dtSec, this.rhythm.isOnBeat());
+    }
+    this.styleRank.update(dtSec);
+    this.rhythm.setComboIntensity(this.styleRank.getComboIntensity());
 
-    // Pré-agenda o portal visual compensando lookAheadMeters para que o respiro e o banner
-    // coincidam exatamente com o momento em que o corredor cruza o portal na pista.
+    // 5. Controlador de transição entre biomas (Parkour ↔ Skate) e blend visual.
+    if (bb.runActive) {
+      this.transitionController.update(dtSec, bb.distanceMeters);
+      this.checkTransitionChunkCrossing();
+    }
+    this.syncBiomeBlendVisual();
+
+    // 6. Streaming à frente conforme velocidade, modalidade e banda sawtooth.
+    const diffState = this.hfsm.getDifficultyState();
+    const activeProfile = profileForModality(this.chunkStreamer.getActiveModality());
+    const streamSpeedMps = Math.max(activeProfile.baseSpeedMps, bb.speedMps);
+
+    // Pré-agenda o chunk coreografado de transição compensando lookAheadMeters.
+    if (
+      bb.runActive &&
+      this.transitionController.getPhase() === 'warming_up' &&
+      !this.chunkStreamer.hasPendingTransition()
+    ) {
+      const remainingSec =
+        this.transitionController.getNextTransitionAtSec() -
+        this.transitionController.getElapsedSec();
+      if (remainingSec <= STREAM_LOOK_AHEAD_METERS / streamSpeedMps) {
+        const nextMod = this.transitionController.getTargetModality();
+        this.chunkStreamer.queueTransitionChunk(
+          transitionChunkFor(nextMod),
+          nextMod,
+          streamSpeedMps,
+        );
+      }
+    }
+
+    // Pré-agenda o portal visual compensando lookAheadMeters.
     if (
       bb.runActive &&
       !this.portalScheduledForCycle &&
+      !this.transitionController.isSafeFromDeath() &&
       this.difficultyCurve.getTimeToNextPortalSec() <=
         STREAM_LOOK_AHEAD_METERS / streamSpeedMps
     ) {
@@ -711,10 +1235,30 @@ export class GameApp {
       diffState.difficultyBand,
     );
 
-    // Sincroniza máscaras de coletáveis já recolhidos para o renderizador.
+    // 7. Sincroniza máscaras de coletáveis já recolhidos para o renderizador.
     this.syncChunks(true);
-    this.worldRenderer.syncSnapshot(this.hfsm.getSnapshot());
+    this.worldRenderer.syncSnapshot(this.copySnapshotWithStyle(this.hfsm.getSnapshot()));
     this.worldRenderer.syncActiveChunks(this.chunkSync.getViews());
+  }
+
+  private syncBiomeBlendVisual(): void {
+    if (this.manualBiomeBlend !== null) {
+      this.worldRenderer.setTransitionBlend(this.manualBiomeBlend);
+      return;
+    }
+
+    const phase = this.transitionController.getPhase();
+    if (phase === 'transitioning') {
+      const progress = this.transitionController.getTransitionProgress();
+      const target = this.transitionController.getTargetModality();
+      const blend = target === 'skate' ? progress : 1 - progress;
+      this.worldRenderer.setTransitionBlend(blend);
+    } else {
+      const target = this.transitionController.getCurrentModality() === 'skate' ? 1 : 0;
+      if (Math.abs(this.worldRenderer.getBiomeBlend() - target) > 0.001) {
+        this.worldRenderer.setTransitionBlend(target);
+      }
+    }
   }
 
   private syncChunks(includeCollectedMask: boolean): void {
@@ -729,7 +1273,7 @@ export class GameApp {
   }
 
   private renderOnce(dtSec: number): void {
-    this.worldRenderer.syncSnapshot(this.hfsm.getSnapshot());
+    this.worldRenderer.syncSnapshot(this.copySnapshotWithStyle(this.hfsm.getSnapshot()));
     this.worldRenderer.update(dtSec, this.elapsedVisualSec);
     if (this.debugCameraPose !== null) {
       this.applyDebugCameraPoseAndRender(this.debugCameraPose);
@@ -758,7 +1302,7 @@ export class GameApp {
     opts.muted = this.muted;
     opts.benchmarkVisible = this.benchmarkVisible;
 
-    this.hud.update(this.hfsm.getSnapshot(), opts, dtSec, metrics);
+    this.hud.update(this.copySnapshotWithStyle(this.hfsm.getSnapshot()), opts, dtSec, metrics);
   }
 
   private recordFirstPlayableFrame(): void {
@@ -787,7 +1331,7 @@ export class GameApp {
     }
     const api: FlowstateDebugApi = {
       getMetrics: () => this.worldRenderer.getPerfMetrics(this.perfMetricsScratch),
-      getSnapshot: () => this.hfsm.getSnapshot(),
+      getSnapshot: () => this.copySnapshotWithStyle(this.hfsm.getSnapshot()),
       getSceneInfo: () => this.worldRenderer.getDebugSceneInfo(),
       getState: () => this.uiState.getState(),
       startRun: (seed?: number) => {
@@ -859,9 +1403,10 @@ export class GameApp {
         for (let i = 0; i < count; i += 1) {
           this.stepSimulationFixed(FIXED_TIMESTEP_SEC);
         }
-        this.elapsedVisualSec += count * FIXED_TIMESTEP_SEC;
+        const totalDtSec = count * FIXED_TIMESTEP_SEC;
+        this.elapsedVisualSec += totalDtSec;
         this.renderOnce(FIXED_TIMESTEP_SEC);
-        this.syncHud(FIXED_TIMESTEP_SEC);
+        this.syncHud(totalDtSec);
       },
       getColdStartMs: () => this.coldStartMs,
       triggerPortal: () => {
@@ -874,8 +1419,176 @@ export class GameApp {
         this.syncHud(0);
         this.renderOnce(0);
       },
+      triggerTransitionToSkate: () => {
+        if (!this.hfsm.blackboard.runActive) {
+          this.startNewRun(this.currentSeed);
+        }
+        this.manualBiomeBlend = 0.5;
+        this.debugCameraPose = null;
+        this.hud.clearEventBadges();
+        this.worldRenderer.vfxPool.reset();
+
+        const currentZ = this.hfsm.blackboard.worldZ;
+        const speed = Math.max(SKATE_PROFILE.baseSpeedMps, this.hfsm.blackboard.speedMps);
+        const onomatopoeia = resolveTransitionOnomatopoeia('parkour', 'skate');
+
+        // Substitui chunks futuros imediatamente por `tr_parkour_to_skate` -> `SKATE_BREATHER_CHUNK` -> `SKATE_CHUNKS`.
+        this.chunkStreamer.replaceUpcomingWithTransition(
+          currentZ,
+          PARKOUR_TO_SKATE_TRANSITION_CHUNK,
+          'skate',
+          SKATE_BREATHER_CHUNK,
+        );
+        this.hfsm.blackboard.invulnRemainingSec = Math.max(
+          this.hfsm.blackboard.invulnRemainingSec,
+          6.0,
+        );
+        this.chunkStreamer.update(
+          currentZ,
+          speed,
+          this.hfsm.getDifficultyState().difficultyBand,
+        );
+        this.syncChunks(true);
+
+        // Localiza início do chunk de transição para avançar até a entrada do outdoor "CRASH!" (zOffset 24 m).
+        let trStartZ = -1;
+        const entries = this.chunkSync.getEntries();
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
+          if (entry !== undefined && entry.chunk.id === PARKOUR_TO_SKATE_TRANSITION_CHUNK.id) {
+            trStartZ = entry.zStartMeters;
+            break;
+          }
+        }
+        if (trStartZ >= 0) {
+          const approachZ = trStartZ + 14;
+          let guard = 0;
+          while (this.hfsm.blackboard.worldZ < approachZ && guard < 360) {
+            this.stepSimulationFixed(FIXED_TIMESTEP_SEC);
+            guard += 1;
+          }
+        }
+
+        this.transitionController.beginTransitionNow('skate');
+        this.lastTransitionToModality = 'skate';
+        this.manualBiomeBlend = 0.5;
+        this.worldRenderer.setTransitionBlend(0.5);
+        this.syncChunks(true);
+
+        const snap = this.copySnapshotWithStyle(this.hfsm.getSnapshot());
+        const billboardDistAhead =
+          trStartZ >= 0
+            ? Math.max(3, trStartZ + 24 - this.hfsm.blackboard.worldZ)
+            : 8;
+        this.worldRenderer.vfxPool.reset();
+        this.worldRenderer.vfxPool.emitOnomatopoeia(
+          onomatopoeia,
+          snap.lateralX,
+          snap.y + 1.9,
+          -billboardDistAhead,
+        );
+        this.hud.showTransitionBanner(transitionSubtitleFor('skate'), {
+          durationSec: 2.0,
+        });
+        this.worldRenderer.syncSnapshot(snap);
+        this.worldRenderer.syncActiveChunks(this.chunkSync.getViews());
+        this.syncHud(0);
+        this.renderOnce(0);
+      },
+      skipToSkateChunk: (options?: { readonly breatherOnly?: boolean }) => {
+        if (!this.hfsm.blackboard.runActive) {
+          this.startNewRun(this.currentSeed);
+        }
+        this.debugCameraPose = null;
+        this.manualBiomeBlend = 1.0;
+        this.hud.clearEventBadges();
+        this.worldRenderer.vfxPool.reset();
+
+        const currentZ = this.hfsm.blackboard.worldZ;
+        const speed = Math.max(SKATE_PROFILE.baseSpeedMps, this.hfsm.blackboard.speedMps);
+        const breatherOnly = options?.breatherOnly === true;
+        // `sk_08_triple_line_choice` contém grind_rail (esquerda) e ramp (direita) juntos em cena;
+        // `SKATE_BREATHER_CHUNK` é 100% livre de obstáculos para close-up limpo do rig.
+        const showcaseChunk = breatherOnly
+          ? SKATE_BREATHER_CHUNK
+          : (SKATE_CHUNKS[7] ?? SKATE_BREATHER_CHUNK);
+        this.chunkStreamer.replaceUpcomingWithTransition(
+          currentZ,
+          showcaseChunk,
+          'skate',
+        );
+        this.chunkStreamer.setActiveModality('skate');
+        this.hfsm.setProfile(SKATE_PROFILE);
+        this.hfsm.blackboard.invulnRemainingSec = Math.max(
+          this.hfsm.blackboard.invulnRemainingSec,
+          6.0,
+        );
+        this.rhythm.setActiveModality('skate', false);
+        this.chunkStreamer.update(
+          currentZ,
+          speed,
+          this.hfsm.getDifficultyState().difficultyBand,
+        );
+        this.syncChunks(true);
+
+        let targetZ = -1;
+        const entries = this.chunkSync.getEntries();
+        const entryOffsetMeters = breatherOnly ? 12 : 1.5;
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
+          if (entry !== undefined && entry.chunk.id === showcaseChunk.id) {
+            targetZ = entry.zStartMeters + entryOffsetMeters;
+            break;
+          }
+        }
+        if (targetZ > currentZ) {
+          let guard = 0;
+          while (this.hfsm.blackboard.worldZ < targetZ && guard < 360) {
+            this.stepSimulationFixed(FIXED_TIMESTEP_SEC);
+            guard += 1;
+          }
+        }
+
+        if (breatherOnly) {
+          const bb = this.hfsm.blackboard;
+          bb.y = 0;
+          bb.vy = 0;
+          bb.isGrounded = true;
+          bb.locomotion = 'grounded';
+          bb.ollieChargeRatio = 0;
+          bb.isGrinding = false;
+          bb.activeTrick = null;
+          bb.lateralX = 0;
+          bb.laneIndex = 1;
+          bb.targetLaneIndex = 1;
+        }
+
+        // Garante zero banner/VFX residual ("CRASH!"/"RASPÃO!") e blend 100% Orla pôr do sol.
+        this.worldRenderer.vfxPool.reset();
+        this.hud.clearEventBadges();
+        this.manualBiomeBlend = 1.0;
+        this.worldRenderer.setTransitionBlend(1.0);
+        this.syncChunks(true);
+        const snap = this.copySnapshotWithStyle(this.hfsm.getSnapshot());
+        this.worldRenderer.syncSnapshot(snap);
+        this.worldRenderer.syncActiveChunks(this.chunkSync.getViews());
+        this.syncHud(0);
+        this.renderOnce(0);
+      },
+      setBiomeBlend: (blend01: number) => {
+        const clamped = blend01 < 0 ? 0 : blend01 > 1 ? 1 : blend01;
+        this.manualBiomeBlend = clamped;
+        this.worldRenderer.setTransitionBlend(clamped);
+        this.syncHud(0);
+        this.renderOnce(0);
+      },
     };
     window.__FLOWSTATE_DEBUG__ = api;
+  }
+
+  /** Número de itens pré-aquecidos na última janela de transição (telemetria). */
+  getLastWarmupItems(): number {
+    return this.lastWarmupItems;
   }
 
   dispose(): void {
@@ -893,6 +1606,7 @@ export class GameApp {
     this.unsubscribers.length = 0;
     this.platformBridge?.dispose();
     this.platformBridge = null;
+    this.rhythm.dispose();
     this.sfx.dispose();
     this.worldRenderer.dispose();
     this.hud.dispose();

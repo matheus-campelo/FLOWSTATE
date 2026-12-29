@@ -37,6 +37,7 @@ const VIEWPORT_HEIGHT = 844;
 const MAX_DRAW_CALLS = 150;
 const MAX_TRIANGLES = 600_000;
 const nativeGL = process.argv.includes('--native-gl');
+const onlyM1 = process.argv.includes('--only-m1');
 const CHROME_BIN = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 
 const MIME_TYPES = {
@@ -510,6 +511,11 @@ async function readDebugMetrics(cdp) {
               speedMps: rawSnapshot.speedMps ?? 0,
               locomotion: rawSnapshot.locomotion ?? null,
               coins: rawSnapshot.coins ?? 0,
+              modality: rawSnapshot.modality ?? null,
+              styleRank: rawSnapshot.styleRank ?? null,
+              isGrinding: rawSnapshot.isGrinding ?? false,
+              ollieChargeRatio: rawSnapshot.ollieChargeRatio ?? 0,
+              activeTrick: rawSnapshot.activeTrick ?? null,
             }
           : null,
       };
@@ -666,6 +672,7 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
     await cdp.send('Log.enable');
+    await cdp.send('Network.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: VIEWPORT_WIDTH,
       height: VIEWPORT_HEIGHT,
@@ -673,38 +680,44 @@ async function main() {
       mobile: true,
     });
 
-    await cdp.send('Page.navigate', { url: targetUrl });
+    let titleMetrics = { coldStartMs: null };
+    let finalMetrics = { present: false, drawCalls: null, triangles: null, fpsAvg: null, frameMsP95: null, heapUsedMb: -1, currentTier: null, coldStartMs: null, snapshot: null };
+    const checkpoints = [];
+    const graphics = [];
 
-    const ready = await waitForAppReady(cdp, 15_000);
-    if (!ready) {
-      throw new Error(
-        'Timed out waiting for <canvas> and window.__FLOWSTATE_DEBUG__.',
-      );
-    }
+    if (!onlyM1) {
+      await cdp.send('Page.navigate', { url: targetUrl });
 
-    if (process.argv.includes('--timing')) {
-      await timeStart(cdp);
-      const errors = [...consoleErrors, ...exceptions, ...logErrors];
-      if (errors.length) throw new Error(errors.join('\n'));
-      return;
-    }
+      const ready = await waitForAppReady(cdp, 15_000);
+      if (!ready) {
+        throw new Error(
+          'Timed out waiting for <canvas> and window.__FLOWSTATE_DEBUG__.',
+        );
+      }
 
-    // Fixa tier 'high' (com outlines inverted hull ativos) para capturas-régua e medição real.
-    await cdp.evaluate(`
-      (() => {
-        const dbg = window.__FLOWSTATE_DEBUG__;
-        if (dbg && typeof dbg.setQualityTier === 'function') {
-          dbg.setQualityTier('high');
-          return 'setQualityTier';
-        }
-        if (dbg && typeof dbg.setQuality === 'function') {
-          dbg.setQuality('high');
-          return 'setQuality';
-        }
-        return 'unavailable';
-      })()
-    `);
-    await waitForRafFrames(cdp, 3);
+      if (process.argv.includes('--timing')) {
+        await timeStart(cdp);
+        const errors = [...consoleErrors, ...exceptions, ...logErrors];
+        if (errors.length) throw new Error(errors.join('\n'));
+        return;
+      }
+
+      // Fixa tier 'high' (com outlines inverted hull ativos) para capturas-régua e medição real.
+      await cdp.evaluate(`
+        (() => {
+          const dbg = window.__FLOWSTATE_DEBUG__;
+          if (dbg && typeof dbg.setQualityTier === 'function') {
+            dbg.setQualityTier('high');
+            return 'setQualityTier';
+          }
+          if (dbg && typeof dbg.setQuality === 'function') {
+            dbg.setQuality('high');
+            return 'setQuality';
+          }
+          return 'unavailable';
+        })()
+      `);
+      await waitForRafFrames(cdp, 3);
 
     // 1. Title screen screenshot + cold start metrics
     const titlePngB64 = await capturePngBase64(cdp);
@@ -712,7 +725,7 @@ async function main() {
       path.join(ARTIFACTS_DIR, '01-title-mobile.png'),
       titlePngB64,
     );
-    const titleMetrics = await readDebugMetrics(cdp);
+    titleMetrics = await readDebugMetrics(cdp);
 
     // 2. Deterministic run (seed 42)
     await cdp.evaluate(`
@@ -756,7 +769,7 @@ async function main() {
     );
 
     // 5. Metrics + 48x48 thumbnail derived from full gameplay frame
-    const finalMetrics = await readDebugMetrics(cdp);
+    finalMetrics = await readDebugMetrics(cdp);
     const thumbDataUrl = await generateThumbnail48px(cdp, runPngB64);
     writePngFromBase64(
       path.join(ARTIFACTS_DIR, '05-thumbnail-48px.png'),
@@ -819,7 +832,6 @@ async function main() {
 
     // Um único dedo dirige, sustenta a parede e salta. Avançar somente a
     // simulação elimina a variação de FPS do SwiftShader entre as máquinas.
-    const checkpoints = [];
     const run = (code) => cdp.evaluate(
       '(() => { const d = window.__FLOWSTATE_DEBUG__; ' + code + ' })()',
     );
@@ -896,7 +908,6 @@ async function main() {
     await capture('15-marquise.png');
 
     // Mesma simulação, inclusive ao destruir e recriar os alvos de HDR.
-    const graphics = [];
     await run('d.startRun(42)');
     const frozen = await step(18);
     for (const [tier, shadowSize] of [
@@ -917,6 +928,248 @@ async function main() {
     }
     if (graphics.at(-1).textures > graphics[0].textures)
       throw new Error('Texturas acumuladas ao alternar a qualidade');
+    }
+
+    // =======================================================================
+    // M1 (?mode=m1&bench=1): Parkour Urbano -> Transição "CRASH!" -> Orla Skate
+    // =======================================================================
+    const m1ConsoleErrors = [];
+    const m1Exceptions = [];
+    const m1LogErrors = [];
+    const requestedAraraAssets = [];
+    let capturingM1 = true;
+    cdp.on('Runtime.consoleAPICalled', (params) => {
+      if (capturingM1 && params.type === 'error') {
+        const text = Array.isArray(params.args)
+          ? params.args.map(formatRemoteObjectArg).join(' ')
+          : 'console.error';
+        m1ConsoleErrors.push(text);
+      }
+    });
+    cdp.on('Runtime.exceptionThrown', (params) => {
+      if (capturingM1) {
+        const details = params.exceptionDetails || {};
+        m1Exceptions.push(
+          details.exception?.description ||
+            details.text ||
+            'Uncaught runtime exception',
+        );
+      }
+    });
+    cdp.on('Log.entryAdded', (params) => {
+      if (capturingM1 && params.entry && params.entry.level === 'error') {
+        m1LogErrors.push(
+          `${params.entry.source || 'log'}: ${params.entry.text || 'unknown error'}`,
+        );
+      }
+    });
+    cdp.on('Network.requestWillBeSent', (params) => {
+      if (!capturingM1) return;
+      const reqUrl = params.request?.url;
+      if (typeof reqUrl === 'string' && reqUrl.includes('/arara/')) {
+        if (!requestedAraraAssets.includes(reqUrl)) {
+          requestedAraraAssets.push(reqUrl);
+        }
+      }
+    });
+
+    const m1Url = `http://127.0.0.1:${startedServer.port}/?mode=m1&bench=1`;
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await cdp.send('Page.navigate', { url: m1Url });
+    const m1Ready = await waitForAppReady(cdp, 15_000);
+    if (!m1Ready) {
+      throw new Error(
+        'Timed out waiting for M1 (?mode=m1) canvas and window.__FLOWSTATE_DEBUG__.',
+      );
+    }
+
+    const m1ColdStartMs = await cdp.evaluate(`
+      (() => {
+        const d = window.__FLOWSTATE_DEBUG__;
+        if (d && typeof d.getColdStartMs === 'function') {
+          const v = d.getColdStartMs();
+          if (typeof v === 'number' && v > 0) return v;
+        }
+        const m = d && typeof d.getMetrics === 'function' ? d.getMetrics() : null;
+        return typeof m?.coldStartMs === 'number' && m.coldStartMs > 0 ? m.coldStartMs : null;
+      })()
+    `);
+
+    const m1Scenes = [];
+    const assertAndCaptureM1 = async (fileName) => {
+      await waitForRafFrames(cdp, 3);
+      const metrics = await readDebugMetrics(cdp);
+      const sceneInfo = await cdp.evaluate(
+        'window.__FLOWSTATE_DEBUG__?.getSceneInfo?.() ?? null',
+      );
+      const dc = metrics.drawCalls;
+      const tris = metrics.triangles;
+      const withinBudget =
+        typeof dc === 'number' && dc > 0 && dc <= MAX_DRAW_CALLS;
+      const activeInstances = sceneInfo?.activeInstances ?? null;
+      const entry = {
+        fileName,
+        drawCalls: dc,
+        triangles: tris,
+        drawCallsWithinBudget: withinBudget,
+        modality: metrics.snapshot?.modality ?? null,
+        styleRank: metrics.snapshot?.styleRank ?? null,
+        avatarTriangles: sceneInfo?.avatarTriangles ?? null,
+        avatarDrawCalls: sceneInfo?.avatarDrawCalls ?? null,
+        activeInstances,
+        snapshot: metrics.snapshot,
+      };
+      m1Scenes.push(entry);
+      const b64 = await capturePngBase64(cdp);
+      writePngFromBase64(path.join(ARTIFACTS_DIR, fileName), b64);
+      return { b64, entry };
+    };
+
+    // Garante tier 'high' (halftone inline + outlines inverted hull).
+    await cdp.evaluate(`
+      (() => {
+        const d = window.__FLOWSTATE_DEBUG__;
+        if (d && typeof d.setQualityTier === 'function') d.setQualityTier('high');
+        if (d && typeof d.startRun === 'function') d.startRun(42);
+        if (d && typeof d.stepSimulation === 'function') d.stepSimulation(45);
+        return true;
+      })()
+    `);
+    await assertAndCaptureM1('env_m1-urbano.png');
+
+    // Cena 2: Transição "CRASH!" Parkour -> Skate (aproximando do breakable_billboard, blend 0.5).
+    await cdp.evaluate(`
+      (() => {
+        const d = window.__FLOWSTATE_DEBUG__;
+        if (d && typeof d.triggerTransitionToSkate === 'function') {
+          d.triggerTransitionToSkate();
+        }
+        if (d && typeof d.setBiomeBlend === 'function') {
+          d.setBiomeBlend(0.5);
+        }
+        return true;
+      })()
+    `);
+    await assertAndCaptureM1('env_m1-transicao-crash.png');
+
+    // Cena 3: Chunk REAL de Skate na Orla pôr do sol (rampas + grind rail visíveis, zero banner/VFX preso).
+    await cdp.evaluate(`
+      (() => {
+        const d = window.__FLOWSTATE_DEBUG__;
+        if (d && typeof d.skipToSkateChunk === 'function') {
+          d.skipToSkateChunk();
+        } else if (d && typeof d.stepSimulation === 'function') {
+          d.stepSimulation(310);
+        }
+        if (d && typeof d.setBiomeBlend === 'function') d.setBiomeBlend(1.0);
+        return true;
+      })()
+    `);
+    const skateScene = await assertAndCaptureM1('env_m1-orla-skate.png');
+    const m1SkateB64 = skateScene.b64;
+    const skateInstances = skateScene.entry.activeInstances;
+    const skateGeometryPresent =
+      Boolean(skateInstances) &&
+      ((skateInstances.ramps ?? 0) > 0 || (skateInstances.grindRails ?? 0) > 0);
+
+    // Thumbnail 48x48 da cena Skate na Orla.
+    const m1ThumbDataUrl = await generateThumbnail48px(cdp, m1SkateB64);
+    writePngFromBase64(
+      path.join(ARTIFACTS_DIR, 'ui_m1-thumb-48.png'),
+      m1ThumbDataUrl,
+    );
+
+    // Cena 4: Close-up lateral-3/4 do avatar em trecho SKATE_BREATHER_CHUNK (100% livre de obstáculos):
+    // corpo inteiro + skate + 4 rodas apoiadas no asfalto + pés na lixa + fones over-ear.
+    await cdp.evaluate(`
+      (() => {
+        const d = window.__FLOWSTATE_DEBUG__;
+        if (!d) return false;
+        if (typeof d.skipToSkateChunk === 'function') {
+          d.skipToSkateChunk({ breatherOnly: true });
+        }
+        if (typeof d.setBiomeBlend === 'function') d.setBiomeBlend(1.0);
+        const snap = typeof d.getSnapshot === 'function' ? d.getSnapshot() : null;
+        const x = snap && typeof snap.lateralX === 'number' ? snap.lateralX : 0;
+        const y = snap && typeof snap.y === 'number' ? snap.y : 0;
+        if (typeof d.setCameraDebugPose === 'function') {
+          d.setCameraDebugPose({
+            position: [x + 2.3, y + 1.12, 3.15],
+            lookAt: [x, y + 1.08, 0],
+            fovDeg: 50,
+          });
+        }
+        return true;
+      })()
+    `);
+    await assertAndCaptureM1('char_m1-skate-closeup.png');
+    const closeupPath = path.join(ARTIFACTS_DIR, 'char_m1-skate-closeup.png');
+    const closeupBytes = fs.statSync(closeupPath).size;
+    const closeupNotObstructed = closeupBytes > 40_000;
+    capturingM1 = false;
+
+    const m1ZeroErrors =
+      m1ConsoleErrors.length === 0 &&
+      m1Exceptions.length === 0 &&
+      m1LogErrors.length === 0;
+    const m1AllDrawCallsOk = m1Scenes.every((s) => s.drawCallsWithinBudget);
+    const m1Report = {
+      timestamp: new Date().toISOString(),
+      url: m1Url,
+      viewport: { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT },
+      budgets: { maxDrawCalls: MAX_DRAW_CALLS, maxTriangles: MAX_TRIANGLES },
+      coldStartMs: m1ColdStartMs,
+      requestedAraraAssets,
+      closeupBytes,
+      scenes: m1Scenes,
+      consoleErrors: m1ConsoleErrors,
+      exceptions: m1Exceptions,
+      logErrors: m1LogErrors,
+      artifacts: [
+        'env_m1-urbano.png',
+        'env_m1-transicao-crash.png',
+        'env_m1-orla-skate.png',
+        'char_m1-skate-closeup.png',
+        'ui_m1-thumb-48.png',
+      ],
+      checks: {
+        zeroRuntimeErrors: m1ZeroErrors,
+        drawCallsWithinBudget: m1AllDrawCallsOk,
+        skateGeometryPresent,
+        closeupNotObstructed,
+        noAraraAssetFetch: requestedAraraAssets.length === 0,
+      },
+      passed:
+        m1ZeroErrors &&
+        m1AllDrawCallsOk &&
+        skateGeometryPresent &&
+        closeupNotObstructed,
+    };
+    const m1ReportPath = path.join(ARTIFACTS_DIR, 'm1-report.json');
+    fs.writeFileSync(m1ReportPath, `${JSON.stringify(m1Report, null, 2)}\n`, 'utf8');
+
+    if (onlyM1) {
+      console.log('=== FLOWSTATE M1 Visual QA Report (--only-m1, 390×844) ===');
+      console.log(
+        `Cold start: ${m1ColdStartMs ?? 'N/A'} ms | araraRequests=${requestedAraraAssets.length}`,
+      );
+      for (const s of m1Scenes) {
+        console.log(
+          `${s.fileName}: DC=${s.drawCalls}/${MAX_DRAW_CALLS} (avatar=${s.avatarDrawCalls ?? 'N/A'}), TRI=${s.triangles}, ramps=${s.activeInstances?.ramps ?? 0}, rails=${s.activeInstances?.grindRails ?? 0}`,
+        );
+      }
+      console.log(
+        `Checks: errors=${m1ConsoleErrors.length + m1Exceptions.length + m1LogErrors.length}, drawCallsOk=${m1AllDrawCallsOk}, skateGeometryPresent=${skateGeometryPresent}, closeupNotObstructed=${closeupNotObstructed} (${closeupBytes} B)`,
+      );
+      console.log(`M1 Report: ${m1ReportPath}`);
+      if (!m1Report.passed) {
+        console.error('M1 Visual QA checks failed:', m1Report);
+        process.exitCode = 1;
+      } else {
+        console.log('RESULT: PASS');
+      }
+      return;
+    }
 
     const drawCalls = finalMetrics.drawCalls;
     const triangles = finalMetrics.triangles;
@@ -954,6 +1207,7 @@ async function main() {
       snapshot: finalMetrics.snapshot,
       checkpoints,
       graphics,
+      m1: m1Report.checks,
       consoleErrors,
       exceptions,
       logErrors,
@@ -966,19 +1220,24 @@ async function main() {
         '06-closeup-avatar.png',
         '07-gameover-poster.png',
         ...checkpoints.map((p) => p.pathName),
+        ...m1Report.artifacts,
         'm0-report.json',
+        'm1-report.json',
       ],
       checks: {
         zeroRuntimeErrors,
         metricsAvailable,
         drawCallsWithinBudget,
         trianglesWithinBudget,
+        m1ZeroRuntimeErrors: m1ZeroErrors,
+        m1DrawCallsWithinBudget: m1AllDrawCallsOk,
       },
       passed:
         zeroRuntimeErrors &&
         metricsAvailable &&
         drawCallsWithinBudget &&
-        trianglesWithinBudget,
+        trianglesWithinBudget &&
+        m1Report.passed,
     };
 
     const reportPath = path.join(ARTIFACTS_DIR, 'm0-report.json');
@@ -998,7 +1257,11 @@ async function main() {
     console.log(
       `Errors:     console=${consoleErrors.length}, exceptions=${exceptions.length}, log=${logErrors.length}`,
     );
+    console.log(
+      `M1 checks:  errors=${m1ConsoleErrors.length + m1Exceptions.length + m1LogErrors.length}, drawCallsOk=${m1AllDrawCallsOk}`,
+    );
     console.log(`Report:     ${reportPath}`);
+    console.log(`M1 Report:  ${m1ReportPath}`);
 
     if (!report.passed) {
       if (!zeroRuntimeErrors) {
@@ -1020,6 +1283,9 @@ async function main() {
         console.error(
           `Triangles budget exceeded: ${triangles} > ${MAX_TRIANGLES}`,
         );
+      }
+      if (!m1Report.passed) {
+        console.error('M1 Visual QA checks failed:', m1Report);
       }
       process.exitCode = 1;
     } else {

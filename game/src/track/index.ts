@@ -17,7 +17,18 @@ export {
   Mulberry32,
   type ActiveChunkSlot,
   type ChunkStreamerConfig,
+  type ModalityChunkSet,
 } from './chunk-streamer';
+export {
+  BiomeTransitionController,
+  DEFAULT_BIOME_TRANSITION_CONFIG,
+  createBiomeTransitionController,
+  resolveTransitionOnomatopoeia,
+  type BiomeTransitionConfig,
+  type BiomeTransitionControllerOptions,
+  type TransitionPhase,
+  type WarmupStepCallback,
+} from './transition-controller';
 export {
   runSolvabilitySimulation,
   type SimulationFailure,

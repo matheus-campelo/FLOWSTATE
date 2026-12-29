@@ -33,15 +33,18 @@ import {
   type DeathCause,
   type DeathCauseCode,
   type GameEventMap,
+  type GestureType,
   type HitStopReason,
   type IEventBus,
   type LaneIndex,
+  type ModalityId,
   type MovementProfile,
   type MutableRunnerSnapshot,
   type ObstacleDescriptor,
   type ObstacleKind,
   type RunnerSnapshot,
   type StyleRank,
+  type TransitionOnomatopoeia,
 } from './contracts';
 import {
   DifficultyCurve,
@@ -53,7 +56,7 @@ import { FloatingOrigin } from './floating-origin';
 import { InputBuffer } from './input-buffer';
 
 // ============================================================================
-// Constantes Físicas do Corredor (M0 Parkour padrão / Fallback)
+// Constantes Físicas do Corredor (M0 Parkour padrão / Fallback + M1 Skate)
 // ============================================================================
 
 const PLAYER_HALF_WIDTH_METERS = 0.35;
@@ -75,10 +78,26 @@ const NEAR_MISS_BASE_BONUS = 50;
 const VAULT_FLOW_BONUS = 75;
 const COIN_FLOW_BONUS = 10;
 const FLOW_ORB_BONUS = 100;
+const BILLBOARD_SMASH_BONUS = 150;
+const ON_BEAT_MULTIPLIER = 1.25;
 const DEFAULT_REVIVE_INVULN_SEC = 4.0;
 const CARVE_ACCELERATION_MPS2 = 38.0;
 const CARVE_MAX_SPEED_MPS = 14.0;
 const CARVE_DAMPING_PER_SEC = 10.0;
+
+// Constantes Skate (M1)
+const SKATE_OLLIE_CHARGE_MAX_SEC = 0.65;
+const SKATE_OLLIE_MAX_VELOCITY_BONUS = 0.45;
+const SKATE_RAMP_LAUNCH_MULTIPLIER = 1.48;
+const SKATE_GRIND_MAGNET_X_METERS = 1.15;
+const SKATE_GRIND_HEIGHT_TOLERANCE_METERS = 1.05;
+const SKATE_GRIND_POINTS_PER_SEC = 180;
+const SKATE_TRICK_DURATION_SEC = 0.48;
+const SKATE_TRICK_CLEAN_GRACE_SEC = 0.14;
+const SKATE_TRICK_MIN_AIR_Y_METERS = 0.35;
+const SKATE_TRICK_BASE_POINTS = 140;
+const SKATE_MANUAL_DURATION_MULTIPLIER = 1.3;
+const TRANSITION_PERFECT_BONUS_DEFAULT = 300;
 
 /** Perfil Parkour fallback caso nenhum perfil externo seja injetado (sincronizado com `PARKOUR_PROFILE`). */
 export const DEFAULT_PARKOUR_PROFILE: MovementProfile = {
@@ -306,7 +325,13 @@ function obstacleDeathCode(kind: ObstacleKind): DeathCauseCode {
 }
 
 function isCollidableObstacle(kind: ObstacleKind): boolean {
-  return kind !== 'gap' && kind !== 'wall_run_panel' && kind !== 'ramp';
+  return (
+    kind !== 'gap' &&
+    kind !== 'wall_run_panel' &&
+    kind !== 'ramp' &&
+    kind !== 'grind_rail' &&
+    kind !== 'breakable_billboard'
+  );
 }
 
 function canVaultObstacle(obs: ObstacleDescriptor): boolean {
@@ -317,6 +342,29 @@ function canVaultObstacle(obs: ObstacleDescriptor): boolean {
     return obs.vaultable === true;
   }
   return obs.vaultable === true;
+}
+
+/** Retorna ID estático pré-alocado para cada par de transição (zero alocação). */
+function resolveTransitionId(
+  fromModality: ModalityId,
+  toModality: ModalityId,
+): string {
+  if (fromModality === 'parkour' && toModality === 'skate') {
+    return 'tr_parkour_skate';
+  }
+  if (fromModality === 'skate' && toModality === 'parkour') {
+    return 'tr_skate_parkour';
+  }
+  if (fromModality === 'skate' && toModality === 'surf') {
+    return 'tr_skate_surf';
+  }
+  if (fromModality === 'surf' && toModality === 'snowboard') {
+    return 'tr_surf_snowboard';
+  }
+  if (fromModality === 'snowboard' && toModality === 'parkour') {
+    return 'tr_snowboard_parkour';
+  }
+  return 'tr_transition';
 }
 
 // ============================================================================
@@ -355,6 +403,7 @@ export class RunnerHfsm {
   private profile: MovementProfile;
   private readonly snapshot: MutableRunnerSnapshot;
   private onBeatWindowActive = false;
+  private onBeatCheck: (() => boolean) | null = null;
   private carveInputDir: -1 | 0 | 1 = 0;
   private lastGapChunkId = '';
   private activeWallRunEndZ = 0;
@@ -363,6 +412,30 @@ export class RunnerHfsm {
   private foundVaultObsKey = -1;
   private foundWallRunEndZ = 0;
   private foundWallRunObsKey = -1;
+
+  // Estado M1: Skate (ollie charge, big air, grind, trick)
+  private ollieCharging = false;
+  private ollieChargeElapsedSec = 0;
+  private bigAirActive = false;
+  private grindElapsedSec = 0;
+  private grindRailId = '';
+  private grindTopY = 0;
+  private activeGrindEndZ = 0;
+  private activeGrindObsKey = -1;
+  private lastEndedGrindObsKey = -1;
+  private grindScoreAccumulator = 0;
+  private trickRemainingSec = 0;
+  private trickDurationSec = 0;
+
+  // Estado M1: Modo de transição protegido
+  private transitionActive = false;
+  private transitionFromModality: ModalityId = 'parkour';
+  private transitionToModality: ModalityId = 'skate';
+  private transitionElapsedSec = 0;
+  private transitionDurationSec = 5.0;
+  private transitionPerfectTriggered = false;
+  private transitionInvulnAfterSec: number =
+    DEFAULT_MOVEMENT_CONTRACT.postTransitionInvulnSec;
 
   // Payloads pré-alocados (zero alocação por emissão).
   private readonly evRunStart: MutablePayload<'run:start'> = {
@@ -392,6 +465,11 @@ export class RunnerHfsm {
   private readonly evVault: MutablePayload<'player:vault'> = {
     obstacleKind: 'vault_box',
     onBeat: false,
+    obstacleId: '',
+  };
+  private readonly evRhythmOnBeat: MutablePayload<'rhythm:on_beat'> = {
+    gesture: 'tap',
+    bonusMultiplier: ON_BEAT_MULTIPLIER,
   };
   private readonly evSlide: MutablePayload<'player:slide'> = {
     modality: 'parkour',
@@ -402,6 +480,23 @@ export class RunnerHfsm {
   };
   private readonly evWallRunEnd: MutablePayload<'player:wall_run_end'> = {
     durationSec: 0,
+  };
+  private readonly evGrindStart: MutablePayload<'player:grind_start'> = {
+    modality: 'skate',
+    railId: '',
+  };
+  private readonly evGrindEnd: MutablePayload<'player:grind_end'> = {
+    modality: 'skate',
+    durationSec: 0,
+  };
+  private readonly evTrick: MutablePayload<'player:trick'> = {
+    modality: 'skate',
+    trickName: '',
+    points: 0,
+    clean: true,
+  };
+  private readonly evOllieCharge: MutablePayload<'player:ollie_charge'> = {
+    chargeRatio: 0,
   };
   private readonly evLand: MutablePayload<'player:land'> = {
     impactSpeedMps: 0,
@@ -450,6 +545,24 @@ export class RunnerHfsm {
     distanceMeters: 0,
     breatherDurationSec: 5.0,
   };
+  private readonly evTransitionStart: MutablePayload<'transition:start'> = {
+    transitionId: '',
+    fromModality: 'parkour',
+    toModality: 'skate',
+    onomatopoeia: 'CRASH!',
+  };
+  private readonly evTransitionPerfect: MutablePayload<'transition:perfect'> = {
+    fromModality: 'parkour',
+    toModality: 'skate',
+    bonusPoints: TRANSITION_PERFECT_BONUS_DEFAULT,
+  };
+  private readonly evTransitionComplete: MutablePayload<'transition:complete'> = {
+    transitionId: '',
+    fromModality: 'parkour',
+    toModality: 'skate',
+    perfect: false,
+    invulnSec: DEFAULT_MOVEMENT_CONTRACT.postTransitionInvulnSec,
+  };
 
   constructor(options: RunnerHfsmOptions = {}) {
     this.profile = options.profile ?? DEFAULT_PARKOUR_PROFILE;
@@ -483,32 +596,176 @@ export class RunnerHfsm {
     return this.profile;
   }
 
+  /**
+   * Troca o perfil físico da modalidade em runtime preservando posição,
+   * velocidade e fluxo, e limpando estados incompatíveis sem alocar.
+   */
+  setProfile(
+    profile: MovementProfile,
+    options?: { readonly markTransition?: boolean; readonly grantInvuln?: boolean },
+  ): void {
+    const bb = this.blackboard;
+    const prevModality = this.profile.modality;
+
+    // Limpa estados exclusivos da modalidade anterior de forma segura.
+    if (prevModality !== profile.modality) {
+      if (bb.wallRunSide !== null) {
+        this.endWallRun();
+      }
+      if (bb.isGrinding) {
+        this.endGrind();
+      }
+      this.ollieCharging = false;
+      this.ollieChargeElapsedSec = 0;
+      bb.ollieChargeRatio = 0;
+      this.bigAirActive = false;
+      this.trickRemainingSec = 0;
+      this.trickDurationSec = 0;
+      bb.activeTrick = null;
+      bb.holdActive = false;
+    }
+
+    this.profile = profile;
+    bb.modality = profile.modality;
+    this.inputBuffer.setBufferWindowSec(profile.inputBufferSec);
+    this.inputBuffer.setCoyoteWindowSec(profile.coyoteTimeSec);
+
+    if (options?.markTransition === true) {
+      bb.lastTransitionElapsedSec = bb.elapsedRunSec;
+    }
+    if (options?.grantInvuln === true) {
+      bb.invulnRemainingSec = Math.max(
+        bb.invulnRemainingSec,
+        profile.postTransitionInvulnSec,
+      );
+    }
+
+    syncSnapshot(bb, this.snapshot);
+  }
+
   /** Camada superior da HFSM: troca o perfil físico da modalidade ativa. */
   setModalityProfile(
     profile: MovementProfile,
     options?: { readonly markTransition?: boolean; readonly grantInvuln?: boolean },
   ): void {
-    this.profile = profile;
-    this.blackboard.modality = profile.modality;
-    this.inputBuffer.setBufferWindowSec(profile.inputBufferSec);
-    this.inputBuffer.setCoyoteWindowSec(profile.coyoteTimeSec);
+    this.setProfile(profile, options);
+  }
 
-    if (options?.markTransition === true) {
-      this.blackboard.lastTransitionElapsedSec = this.blackboard.elapsedRunSec;
-    }
-    if (options?.grantInvuln === true) {
-      this.blackboard.invulnRemainingSec = Math.max(
-        this.blackboard.invulnRemainingSec,
-        profile.postTransitionInvulnSec,
-      );
-    }
+  /**
+   * Entra em modo de transição coreografada (~5 s), garantindo que nenhum
+   * obstáculo mate o jogador durante a transição + invulnerabilidade pós-transição.
+   */
+  triggerTransitionMode(
+    toModality: ModalityId,
+    newProfile: MovementProfile,
+    onomatopoeia: TransitionOnomatopoeia,
+    durationSec = 5.0,
+  ): void {
+    const bb = this.blackboard;
+    const fromModality = this.profile.modality;
+    const safeDuration = durationSec > 0 ? durationSec : 5.0;
 
-    syncSnapshot(this.blackboard, this.snapshot);
+    const transitionId = resolveTransitionId(fromModality, toModality);
+
+    this.transitionActive = true;
+    this.transitionFromModality = fromModality;
+    this.transitionToModality = toModality;
+    this.transitionElapsedSec = 0;
+    this.transitionDurationSec = safeDuration;
+    this.transitionPerfectTriggered = false;
+    this.transitionInvulnAfterSec = newProfile.postTransitionInvulnSec;
+
+    bb.activeTransitionId = transitionId;
+    bb.transitionProgress = 0;
+    bb.lastTransitionElapsedSec = bb.elapsedRunSec;
+    bb.invulnRemainingSec = Math.max(
+      bb.invulnRemainingSec,
+      safeDuration + newProfile.postTransitionInvulnSec,
+    );
+
+    this.setProfile(newProfile, { markTransition: true });
+
+    this.evTransitionStart.transitionId = transitionId;
+    this.evTransitionStart.fromModality = fromModality;
+    this.evTransitionStart.toModality = toModality;
+    this.evTransitionStart.onomatopoeia = onomatopoeia;
+    this.eventBus.emit('transition:start', this.evTransitionStart);
+  }
+
+  /**
+   * Registra timing perfeito durante uma transição ativa (bônus Flow + hit-stop 45 ms).
+   * Passe `emitEvents = false` quando o chamador (ex.: `BiomeTransitionController`)
+   * já emitiu `transition:perfect` / `hitstop:trigger` para evitar duplicação.
+   */
+  triggerTransitionPerfect(
+    bonusPoints = TRANSITION_PERFECT_BONUS_DEFAULT,
+    emitEvents = true,
+  ): boolean {
+    if (!this.transitionActive || this.transitionPerfectTriggered) {
+      return false;
+    }
+    const bb = this.blackboard;
+    this.transitionPerfectTriggered = true;
+    this.incrementCombo();
+    const onBeat = this.isOnBeatNow();
+    const beatFactor = onBeat ? ON_BEAT_MULTIPLIER : 1.0;
+    if (onBeat) {
+      bb.onBeatStreak += 1;
+    }
+    const totalBonus = Math.round(bonusPoints * bb.comboMultiplier * beatFactor);
+    bb.flowScore += totalBonus;
+    this.updateComboIntensity();
+
+    if (emitEvents) {
+      this.evTransitionPerfect.fromModality = this.transitionFromModality;
+      this.evTransitionPerfect.toModality = this.transitionToModality;
+      this.evTransitionPerfect.bonusPoints = totalBonus;
+      this.eventBus.emit('transition:perfect', this.evTransitionPerfect);
+    }
+    this.triggerHitStop(
+      this.profile.hitStopPerfectSec,
+      'perfect_transition',
+      emitEvents,
+    );
+    syncSnapshot(bb, this.snapshot);
+    return true;
+  }
+
+  /** Indica se a HFSM está atualmente em modo de transição protegido. */
+  isTransitionModeActive(): boolean {
+    return this.transitionActive;
+  }
+
+  /** Define callback opcional para consultar janela ON BEAT a cada ação (zero punição). */
+  setOnBeatCheck(check: (() => boolean) | null): void {
+    this.onBeatCheck = check;
   }
 
   /** Define se o frame atual está dentro da janela ON BEAT (opcional, sem punir). */
   setOnBeatWindow(active: boolean): void {
     this.onBeatWindowActive = active;
+  }
+
+  private isOnBeatNow(overrideOnBeat?: boolean): boolean {
+    if (overrideOnBeat !== undefined) {
+      return overrideOnBeat;
+    }
+    if (this.onBeatCheck !== null) {
+      return this.onBeatCheck();
+    }
+    return this.onBeatWindowActive;
+  }
+
+  private emitRhythmOnBeat(gesture: GestureType, incrementStreak: boolean): void {
+    if (!this.onBeatWindowActive) {
+      return;
+    }
+    if (incrementStreak) {
+      this.blackboard.onBeatStreak += 1;
+    }
+    this.evRhythmOnBeat.gesture = gesture;
+    this.evRhythmOnBeat.bonusMultiplier = ON_BEAT_MULTIPLIER;
+    this.eventBus.emit('rhythm:on_beat', this.evRhythmOnBeat);
   }
 
   /** Atualiza a fase da batida musical no snapshot `[0, 1)`. */
@@ -585,11 +842,31 @@ export class RunnerHfsm {
     this.foundVaultObsKey = -1;
     this.foundWallRunEndZ = 0;
     this.foundWallRunObsKey = -1;
+    this.resetSkateAndTransitionState();
     syncSnapshot(this.blackboard, this.snapshot);
 
     this.evRunStart.seed = seed;
     this.evRunStart.modality = this.profile.modality;
     this.eventBus.emit('run:start', this.evRunStart);
+  }
+
+  private resetSkateAndTransitionState(): void {
+    this.ollieCharging = false;
+    this.ollieChargeElapsedSec = 0;
+    this.bigAirActive = false;
+    this.grindElapsedSec = 0;
+    this.grindRailId = '';
+    this.grindTopY = 0;
+    this.activeGrindEndZ = 0;
+    this.activeGrindObsKey = -1;
+    this.lastEndedGrindObsKey = -1;
+    this.grindScoreAccumulator = 0;
+    this.trickRemainingSec = 0;
+    this.trickDurationSec = 0;
+    this.transitionActive = false;
+    this.transitionElapsedSec = 0;
+    this.transitionDurationSec = 5.0;
+    this.transitionPerfectTriggered = false;
   }
 
   /** Revive o corredor após morte com janela de invulnerabilidade limpa (padrão 4 s). */
@@ -609,10 +886,14 @@ export class RunnerHfsm {
     bb.slideRemainingSec = 0;
     bb.vaultActive = false;
     bb.wallRunSide = null;
+    bb.isGrinding = false;
+    bb.activeTrick = null;
+    bb.ollieChargeRatio = 0;
     this.lastGapChunkId = '';
     this.activeWallRunEndZ = 0;
     this.activeWallRunObsKey = -1;
     this.lastEndedWallRunObsKey = -1;
+    this.resetSkateAndTransitionState();
     bb.isStumbled = false;
     bb.stumbleRemainingSec = 0;
     bb.stumbleRecoverySec = 0;
@@ -627,14 +908,39 @@ export class RunnerHfsm {
     return true;
   }
 
-  /** Dispara hit-stop baseado em `dt` (`0.045 s` perfeito; `0.080 s` escudo/overdrive). */
-  triggerHitStop(reason: HitStopReason, durationSec?: number): void {
+  /**
+   * Dispara hit-stop baseado em `dt` (`0.045 s` perfeito; `0.080 s` escudo/overdrive).
+   * Passe `emitEvent = false` ao responder a `hitstop:trigger` externo para evitar duplicação.
+   */
+  public triggerHitStop(
+    durationSec: number,
+    reason: HitStopReason,
+    emitEvent?: boolean,
+  ): void;
+  public triggerHitStop(
+    reason: HitStopReason,
+    durationSec?: number,
+    emitEvent?: boolean,
+  ): void;
+  public triggerHitStop(
+    arg1: number | HitStopReason,
+    arg2?: HitStopReason | number,
+    emitEvent = true,
+  ): void {
     const bb = this.blackboard;
-    const defaultDuration =
-      reason === 'shield_break' || reason === 'overdrive'
-        ? this.profile.hitStopShieldSec
-        : this.profile.hitStopPerfectSec;
-    const duration = durationSec ?? defaultDuration;
+    let reason: HitStopReason;
+    let duration: number;
+    if (typeof arg1 === 'number') {
+      duration = arg1;
+      reason = typeof arg2 === 'string' ? arg2 : 'perfect_transition';
+    } else {
+      reason = arg1;
+      const defaultDuration =
+        reason === 'shield_break' || reason === 'overdrive'
+          ? this.profile.hitStopShieldSec
+          : this.profile.hitStopPerfectSec;
+      duration = typeof arg2 === 'number' ? arg2 : defaultDuration;
+    }
     if (duration <= 0) {
       return;
     }
@@ -644,9 +950,11 @@ export class RunnerHfsm {
     bb.hitStop.remainingSec = duration;
     bb.hitStop.reason = reason;
 
-    this.evHitStop.durationSec = duration;
-    this.evHitStop.reason = reason;
-    this.eventBus.emit('hitstop:trigger', this.evHitStop);
+    if (emitEvent) {
+      this.evHitStop.durationSec = duration;
+      this.evHitStop.reason = reason;
+      this.eventBus.emit('hitstop:trigger', this.evHitStop);
+    }
   }
 
   /**
@@ -681,6 +989,7 @@ export class RunnerHfsm {
   step(
     dtSec: number,
     activeChunks: readonly ActiveChunkEntry[] = EMPTY_CHUNK_LIST,
+    onBeat?: boolean,
   ): void {
     const bb = this.blackboard;
     bb.lastOriginShiftMeters = 0;
@@ -688,6 +997,13 @@ export class RunnerHfsm {
     if (!Number.isFinite(dtSec) || dtSec <= 0) {
       syncSnapshot(bb, this.snapshot);
       return;
+    }
+
+    const prevOnBeatWindow = this.onBeatWindowActive;
+    if (onBeat !== undefined) {
+      this.onBeatWindowActive = onBeat;
+    } else if (this.onBeatCheck !== null) {
+      this.onBeatWindowActive = this.onBeatCheck();
     }
 
     // 1. Hit-stop congela cinemática/colisão em segundos reais (dt), nunca frames.
@@ -698,11 +1014,17 @@ export class RunnerHfsm {
         bb.hitStop.active = false;
         bb.hitStop.reason = 'none';
       }
+      if (onBeat !== undefined) {
+        this.onBeatWindowActive = prevOnBeatWindow;
+      }
       syncSnapshot(bb, this.snapshot);
       return;
     }
 
     if (bb.locomotion === 'dead' || !bb.runActive) {
+      if (onBeat !== undefined) {
+        this.onBeatWindowActive = prevOnBeatWindow;
+      }
       syncSnapshot(bb, this.snapshot);
       return;
     }
@@ -710,6 +1032,15 @@ export class RunnerHfsm {
     // 2. Relógios de corrida, janelas de input/coyote e timers de fairness.
     bb.elapsedRunSec += dtSec;
     this.inputBuffer.update(dtSec);
+
+    if (this.transitionActive) {
+      this.transitionElapsedSec += dtSec;
+      const ratio = this.transitionElapsedSec / this.transitionDurationSec;
+      bb.transitionProgress = ratio >= 1 ? 1 : ratio < 0 ? 0 : ratio;
+      if (this.transitionElapsedSec >= this.transitionDurationSec) {
+        this.completeTransitionMode();
+      }
+    }
 
     if (bb.invulnRemainingSec > 0) {
       bb.invulnRemainingSec -= dtSec;
@@ -755,12 +1086,41 @@ export class RunnerHfsm {
       this.triggerHitStop('perfect_transition', this.profile.hitStopPerfectSec);
     }
 
-    // 4. Processamento de estado de `hold` contínuo.
-    if (this.inputBuffer.consume('hold_start') !== null) {
+    // 4. Processamento de estado de `hold` contínuo (incl. ollie charge e trick no skate).
+    const holdStarted = this.inputBuffer.consume('hold_start') !== null;
+    const holdEnded = this.inputBuffer.consume('hold_end') !== null;
+    if (holdStarted) {
       bb.holdActive = true;
+      if (this.profile.modality === 'skate') {
+        if (bb.isGrounded && !bb.isGrinding && !bb.vaultActive) {
+          this.ollieCharging = true;
+          this.ollieChargeElapsedSec = 0;
+          bb.ollieChargeRatio = 0;
+          this.evOllieCharge.chargeRatio = 0;
+          this.eventBus.emit('player:ollie_charge', this.evOllieCharge);
+        } else if (!bb.isGrounded && !bb.isGrinding && bb.wallRunSide === null) {
+          this.triggerSkateTrick(this.bigAirActive ? 'grab' : 'kickflip', 'hold_start');
+        }
+      }
     }
-    if (this.inputBuffer.consume('hold_end') !== null) {
+    if (this.profile.modality === 'skate' && this.ollieCharging && bb.isGrounded) {
+      this.ollieChargeElapsedSec += dtSec;
+      const charge = this.ollieChargeElapsedSec / SKATE_OLLIE_CHARGE_MAX_SEC;
+      bb.ollieChargeRatio = charge >= 1 ? 1 : charge < 0 ? 0 : charge;
+      this.evOllieCharge.chargeRatio = bb.ollieChargeRatio;
+      this.eventBus.emit('player:ollie_charge', this.evOllieCharge);
+    }
+    if (holdEnded) {
       bb.holdActive = false;
+      if (this.profile.modality === 'skate' && this.ollieCharging) {
+        const chargeRatio = bb.ollieChargeRatio;
+        this.ollieCharging = false;
+        this.ollieChargeElapsedSec = 0;
+        bb.ollieChargeRatio = 0;
+        if (bb.isGrounded && !bb.isGrinding) {
+          this.performSkateOllie(chargeRatio, false, false, 'hold_end');
+        }
+      }
     }
 
     // 5. Movimento lateral (discreto 3 faixas ou base continuous_carve).
@@ -782,7 +1142,7 @@ export class RunnerHfsm {
     // 8. Integração vertical e sub-máquina locomotora.
     this.updateVerticalMotion(dtSec);
 
-    // 9. Avaliação determinística contra chunks ativos (gap, vault, wall-run, colisão, near-miss, moedas).
+    // 9. Avaliação determinística contra chunks ativos (gap, vault, wall-run, ramp, grind, colisão, near-miss, moedas).
     if (activeChunks.length > 0) {
       this.resolveChunks(prevZ, bb.worldZ, activeChunks);
     }
@@ -799,10 +1159,18 @@ export class RunnerHfsm {
       if (bb.wallRunSide !== null) {
         this.activeWallRunEndZ -= shiftMeters;
       }
+      if (bb.isGrinding) {
+        this.activeGrindEndZ -= shiftMeters;
+      }
     }
 
-    // Sincroniza coyote restante no blackboard para debug/inspeção.
+    // Sincroniza coyote restante e intensidade de combo no blackboard.
     bb.coyoteRemainingSec = this.inputBuffer.getCoyoteRemainingSec();
+    this.updateComboIntensity();
+
+    if (onBeat !== undefined) {
+      this.onBeatWindowActive = prevOnBeatWindow;
+    }
 
     // 11. Sincroniza snapshot read-only in-place (zero GC).
     syncSnapshot(bb, this.snapshot);
@@ -860,6 +1228,28 @@ export class RunnerHfsm {
       bb.locomotion = 'airborne';
     }
 
+    // No skate, swipe lateral no corrimão salta fora do grind.
+    if (bb.isGrinding) {
+      this.endGrind();
+      bb.vy = profile.jumpVelocityMps * 0.55;
+      bb.isGrounded = false;
+      bb.locomotion = 'airborne';
+    }
+
+    // No skate, swipe lateral no ar executa manobra (kickflip/grab).
+    let triggeredAirTrick = false;
+    if (
+      profile.modality === 'skate' &&
+      !bb.isGrounded &&
+      !bb.isGrinding &&
+      (bb.y >= SKATE_TRICK_MIN_AIR_Y_METERS || this.bigAirActive)
+    ) {
+      triggeredAirTrick = this.triggerSkateTrick(
+        direction < 0 ? 'kickflip' : 'grab',
+        direction < 0 ? 'swipe_left' : 'swipe_right',
+      );
+    }
+
     const nextLaneNum = bb.targetLaneIndex + direction;
     if (nextLaneNum < 0 || nextLaneNum > 2) {
       return;
@@ -877,6 +1267,9 @@ export class RunnerHfsm {
     this.evLaneChange.toLane = toLane;
     this.evLaneChange.modality = bb.modality;
     this.eventBus.emit('player:lane_change', this.evLaneChange);
+    if (!triggeredAirTrick) {
+      this.emitRhythmOnBeat(direction < 0 ? 'swipe_left' : 'swipe_right', true);
+    }
   }
 
   private updateLateralMotion(dtSec: number): void {
@@ -936,13 +1329,22 @@ export class RunnerHfsm {
     const bb = this.blackboard;
     const profile = this.profile;
 
-    // Swipe ↑: vault prioritário, wall-jump ou salto (chão / slide / coyote / buffer).
+    // Swipe ↑: vault prioritário, wall-jump, sair do grind ou salto (chão / slide / coyote / buffer).
     const jumpSlot = this.inputBuffer.peek('swipe_up');
     if (jumpSlot !== null) {
       const vaultObs = this.findVaultCandidate(activeChunks);
       if (vaultObs !== null) {
         this.inputBuffer.consume('swipe_up');
         this.startVault(vaultObs, this.foundVaultObsKey, true);
+        return;
+      }
+
+      if (bb.isGrinding) {
+        const isBuffered =
+          jumpSlot.bufferedRemainingSec < this.inputBuffer.getBufferWindowSec();
+        this.inputBuffer.consume('swipe_up');
+        this.endGrind();
+        this.performSkateOllie(0.25, false, isBuffered);
         return;
       }
 
@@ -957,6 +1359,7 @@ export class RunnerHfsm {
         this.evJump.isCoyote = false;
         this.evJump.isBuffered = bb.elapsedRunSec - jumpSlot.timestampSec > 0.02;
         this.eventBus.emit('player:jump', this.evJump);
+        this.emitRhythmOnBeat('swipe_up', true);
         return;
       }
 
@@ -970,23 +1373,42 @@ export class RunnerHfsm {
         this.inputBuffer.consume('swipe_up');
         this.inputBuffer.clearCoyote();
 
-        bb.isGrounded = false;
-        bb.isFastFalling = false;
-        bb.slideRemainingSec = 0;
-        bb.vy = profile.jumpVelocityMps;
-        bb.locomotion = 'airborne';
+        if (profile.modality === 'skate') {
+          const chargeRatio = this.ollieCharging ? bb.ollieChargeRatio : 0;
+          this.ollieCharging = false;
+          this.ollieChargeElapsedSec = 0;
+          bb.ollieChargeRatio = 0;
+          this.performSkateOllie(chargeRatio, isCoyote, isBuffered, 'swipe_up');
+        } else {
+          bb.isGrounded = false;
+          bb.isFastFalling = false;
+          bb.slideRemainingSec = 0;
+          bb.vy = profile.jumpVelocityMps;
+          bb.locomotion = 'airborne';
 
-        this.evJump.modality = bb.modality;
-        this.evJump.isCoyote = isCoyote;
-        this.evJump.isBuffered = isBuffered;
-        this.eventBus.emit('player:jump', this.evJump);
+          this.evJump.modality = bb.modality;
+          this.evJump.isCoyote = isCoyote;
+          this.evJump.isBuffered = isBuffered;
+          this.eventBus.emit('player:jump', this.evJump);
+          this.emitRhythmOnBeat('swipe_up', true);
+        }
       }
     }
 
-    // Swipe ↓: slide/rolamento no chão ou fast-fall no ar.
+    // Swipe ↓: slide/rolamento (ou manual no skate) no chão; fast-fall/slam no ar.
     const downSlot = this.inputBuffer.peek('swipe_down');
     if (downSlot !== null) {
-      if (bb.wallRunSide !== null) {
+      if (bb.isGrinding) {
+        this.inputBuffer.consume('swipe_down');
+        this.endGrind();
+        bb.isFastFalling = true;
+        bb.vy = Math.min(bb.vy, -profile.jumpVelocityMps * 0.7);
+        bb.locomotion = 'airborne';
+        this.evSlide.modality = bb.modality;
+        this.evSlide.isFastFall = true;
+        this.eventBus.emit('player:slide', this.evSlide);
+        this.emitRhythmOnBeat('swipe_down', true);
+      } else if (bb.wallRunSide !== null) {
         this.inputBuffer.consume('swipe_down');
         this.endWallRun();
         bb.isFastFalling = true;
@@ -995,19 +1417,24 @@ export class RunnerHfsm {
         this.evSlide.modality = bb.modality;
         this.evSlide.isFastFall = true;
         this.eventBus.emit('player:slide', this.evSlide);
+        this.emitRhythmOnBeat('swipe_down', true);
       } else if (bb.isGrounded && !bb.vaultActive) {
         this.inputBuffer.consume('swipe_down');
-        bb.slideRemainingSec = profile.slideDurationSec;
+        const durationMult =
+          profile.modality === 'skate' ? SKATE_MANUAL_DURATION_MULTIPLIER : 1.0;
+        bb.slideRemainingSec = profile.slideDurationSec * durationMult;
         bb.locomotion = 'slide';
         this.evSlide.modality = bb.modality;
         this.evSlide.isFastFall = false;
         this.eventBus.emit('player:slide', this.evSlide);
+        this.emitRhythmOnBeat('swipe_down', true);
       } else if (!bb.isGrounded && !bb.vaultActive && !bb.isFastFalling) {
         this.inputBuffer.consume('swipe_down');
         bb.isFastFalling = true;
         this.evSlide.modality = bb.modality;
         this.evSlide.isFastFall = true;
         this.eventBus.emit('player:slide', this.evSlide);
+        this.emitRhythmOnBeat('swipe_down', true);
       }
     }
   }
@@ -1034,6 +1461,30 @@ export class RunnerHfsm {
       return;
     }
 
+    // Grind em andamento (M1 Skate): mantém jogador no corrimão e soma pontos contínuos.
+    if (bb.isGrinding) {
+      this.grindElapsedSec += dtSec;
+      bb.y = this.grindTopY;
+      bb.vy = 0;
+      bb.locomotion = 'special';
+
+      const beatBonus = this.onBeatWindowActive ? ON_BEAT_MULTIPLIER : 1.0;
+      this.grindScoreAccumulator +=
+        SKATE_GRIND_POINTS_PER_SEC * dtSec * bb.comboMultiplier * beatBonus;
+      const wholePoints = Math.floor(this.grindScoreAccumulator);
+      if (wholePoints > 0) {
+        this.grindScoreAccumulator -= wholePoints;
+        bb.flowScore += wholePoints;
+      }
+
+      if (bb.worldZ > this.activeGrindEndZ + 0.25) {
+        this.endGrind();
+        bb.isGrounded = false;
+        bb.locomotion = 'airborne';
+      }
+      return;
+    }
+
     // Wall-run em andamento: `hold` estende até `wallRunDurationSec`.
     if (bb.wallRunSide !== null) {
       bb.wallRunElapsedSec += dtSec;
@@ -1056,7 +1507,17 @@ export class RunnerHfsm {
       return;
     }
 
-    // Slide no chão.
+    // Atualiza temporizador de manobra aérea ativa (M1 Skate).
+    if (this.trickRemainingSec > 0) {
+      this.trickRemainingSec -= dtSec;
+      if (this.trickRemainingSec <= 0) {
+        this.trickRemainingSec = 0;
+        this.trickDurationSec = 0;
+        bb.activeTrick = null;
+      }
+    }
+
+    // Slide/manual no chão.
     if (bb.locomotion === 'slide') {
       bb.slideRemainingSec -= dtSec;
       if (bb.slideRemainingSec <= 0) {
@@ -1076,12 +1537,41 @@ export class RunnerHfsm {
       if (!bb.isOverGap && bb.y <= bb.groundElevationMeters) {
         const impactSpeed = Math.abs(bb.vy);
         const wasFastFall = bb.isFastFalling;
+        const unfinishedTrick =
+          this.trickRemainingSec > SKATE_TRICK_CLEAN_GRACE_SEC
+            ? bb.activeTrick
+            : null;
         bb.y = bb.groundElevationMeters;
         bb.vy = 0;
         bb.isGrounded = true;
         bb.isFastFalling = false;
+        this.bigAirActive = false;
+        this.trickRemainingSec = 0;
+        this.trickDurationSec = 0;
+        bb.activeTrick = null;
         this.lastEndedWallRunObsKey = -1;
+        this.lastEndedGrindObsKey = -1;
         this.inputBuffer.clearCoyote();
+
+        // Pouso ainda girando no skate arrisca stumble (ou bad_landing no 2º stumble em 3 s).
+        if (
+          unfinishedTrick !== null &&
+          bb.invulnRemainingSec <= 0 &&
+          !this.transitionActive
+        ) {
+          this.evTrick.modality = bb.modality;
+          this.evTrick.trickName = unfinishedTrick;
+          this.evTrick.points = 0;
+          this.evTrick.clean = false;
+          this.eventBus.emit('player:trick', this.evTrick);
+
+          if (bb.isStumbled && bb.stumbleRemainingSec > 0) {
+            this.triggerDeath('bad_landing', null, this.lastGapChunkId);
+            return;
+          }
+          this.handleSoftStumble('ramp', '', 0);
+          return;
+        }
 
         if (wasFastFall) {
           bb.slideRemainingSec = profile.slideDurationSec * 0.45;
@@ -1091,6 +1581,9 @@ export class RunnerHfsm {
         }
 
         const isPerfect = this.onBeatWindowActive && impactSpeed >= 6;
+        if (isPerfect) {
+          bb.onBeatStreak += 1;
+        }
         this.evLand.impactSpeedMps = impactSpeed;
         this.evLand.perfect = isPerfect;
         this.evLand.onBeat = this.onBeatWindowActive;
@@ -1186,6 +1679,90 @@ export class RunnerHfsm {
           continue;
         }
 
+        // Rampa (M1 Skate): lança o jogador em big air com velocidade vertical amplificada.
+        if (obs.kind === 'ramp') {
+          if (
+            !hasIntInRingCache(bb.vaultedKeys, obsKey) &&
+            hasLane(obs.laneMask, bb.laneIndex) &&
+            currZ + halfLen >= obsZStart &&
+            currZ - halfLen <= obsZEnd &&
+            bb.y <= obs.yOffsetMeters + obs.heightMeters + 0.45 &&
+            bb.wallRunSide === null &&
+            !bb.isGrinding
+          ) {
+            addIntToRingCache(bb.vaultedKeys, obsKey);
+            bb.isGrounded = false;
+            bb.isFastFalling = false;
+            bb.slideRemainingSec = 0;
+            this.bigAirActive = true;
+            const launchVy = profile.jumpVelocityMps * SKATE_RAMP_LAUNCH_MULTIPLIER;
+            bb.vy = bb.vy > launchVy ? bb.vy : launchVy;
+            bb.locomotion = 'airborne';
+            this.evJump.modality = bb.modality;
+            this.evJump.isCoyote = false;
+            this.evJump.isBuffered = false;
+            this.eventBus.emit('player:jump', this.evJump);
+          }
+          continue;
+        }
+
+        // Corrimão (M1 Skate): encaixe magnético em grind (`locomotion = 'special'`).
+        if (obs.kind === 'grind_rail') {
+          if (
+            !bb.isGrinding &&
+            bb.wallRunSide === null &&
+            obsKey !== this.lastEndedGrindObsKey &&
+            currZ >= obsZStart - 0.6 &&
+            currZ <= obsZEnd &&
+            (bb.vy <= 2.5 || bb.isFastFalling || !bb.isGrounded)
+          ) {
+            const railTopY = obs.yOffsetMeters + obs.heightMeters;
+            const yTol = bb.isFastFalling
+              ? SKATE_GRIND_HEIGHT_TOLERANCE_METERS * 1.45
+              : SKATE_GRIND_HEIGHT_TOLERANCE_METERS;
+            if (Math.abs(bb.y - railTopY) <= yTol) {
+              const railLane = this.findNearestMaskedLane(obs.laneMask, playerX);
+              if (railLane !== null) {
+                const railX = laneToX(railLane, profile.laneWidthMeters);
+                if (Math.abs(playerX - railX) <= SKATE_GRIND_MAGNET_X_METERS) {
+                  this.startGrind(obs.id, railLane, railX, railTopY, obsZEnd, obsKey);
+                }
+              }
+            }
+          }
+          continue;
+        }
+
+        // Outdoor rompível (transição Parkour→Skate): nunca mata, concede bônus e hit-stop!
+        if (obs.kind === 'breakable_billboard') {
+          if (
+            !hasIntInRingCache(bb.vaultedKeys, obsKey) &&
+            hasLane(obs.laneMask, bb.laneIndex) &&
+            currZ + halfLen >= obsZStart &&
+            currZ - halfLen <= obsZEnd
+          ) {
+            addIntToRingCache(bb.vaultedKeys, obsKey);
+            this.incrementCombo();
+            const onBeat = this.onBeatWindowActive;
+            if (onBeat) {
+              bb.onBeatStreak += 1;
+            }
+            const beatBonus = onBeat ? ON_BEAT_MULTIPLIER : 1.0;
+            bb.flowScore += Math.round(
+              BILLBOARD_SMASH_BONUS * bb.comboMultiplier * beatBonus,
+            );
+            this.evVault.obstacleKind = obs.kind;
+            this.evVault.onBeat = onBeat;
+            this.evVault.obstacleId = obs.id;
+            this.eventBus.emit('player:vault', this.evVault);
+            this.emitRhythmOnBeat('tap', false);
+            if (this.transitionActive || onBeat) {
+              this.triggerHitStop('perfect_transition', profile.hitStopPerfectSec);
+            }
+          }
+          continue;
+        }
+
         // Fenda (gap)
         if (obs.kind === 'gap') {
           if (
@@ -1193,6 +1770,7 @@ export class RunnerHfsm {
             currZ <= obsZEnd &&
             hasLane(obs.laneMask, bb.laneIndex) &&
             bb.wallRunSide === null &&
+            !bb.isGrinding &&
             !bb.vaultActive
           ) {
             currentlyOverGap = true;
@@ -1276,8 +1854,8 @@ export class RunnerHfsm {
           continue;
         }
 
-        // Se invulnerável (pós-transição/revive), ignora colisão letal.
-        if (bb.invulnRemainingSec > 0) {
+        // Se invulnerável (pós-transição/revive) ou em transição coreografada, ignora colisão letal.
+        if (bb.invulnRemainingSec > 0 || this.transitionActive) {
           continue;
         }
 
@@ -1325,11 +1903,16 @@ export class RunnerHfsm {
         }
 
         addIntToRingCache(bb.collectedKeys, colKey);
+        const beatBonus = this.onBeatWindowActive ? ON_BEAT_MULTIPLIER : 1.0;
         if (item.kind === 'coin') {
           bb.coins += item.value;
-          bb.flowScore += COIN_FLOW_BONUS * item.value * bb.comboMultiplier;
+          bb.flowScore += Math.round(
+            COIN_FLOW_BONUS * item.value * bb.comboMultiplier * beatBonus,
+          );
         } else if (item.kind === 'flow_orb') {
-          bb.flowScore += FLOW_ORB_BONUS * item.value * bb.comboMultiplier;
+          bb.flowScore += Math.round(
+            FLOW_ORB_BONUS * item.value * bb.comboMultiplier * beatBonus,
+          );
           this.incrementCombo();
         }
 
@@ -1354,8 +1937,17 @@ export class RunnerHfsm {
       wasOverGap &&
       !bb.vaultActive &&
       bb.wallRunSide === null &&
+      !bb.isGrinding &&
       bb.y < bb.groundElevationMeters - GAP_FALL_EXIT_DEATH_MARGIN_METERS
     ) {
+      if (this.transitionActive || bb.invulnRemainingSec > 0) {
+        bb.y = bb.groundElevationMeters;
+        bb.vy = 0;
+        bb.isGrounded = true;
+        bb.locomotion = 'grounded';
+        bb.isOverGap = false;
+        return;
+      }
       // Saiu da fenda abaixo da borda do telhado: mata com gap_fall em vez de teleportar.
       bb.isOverGap = false;
       this.triggerDeath('gap_fall', 'gap', this.lastGapChunkId);
@@ -1364,7 +1956,12 @@ export class RunnerHfsm {
     bb.isOverGap = currentlyOverGap;
 
     if (currentlyOverGap && bb.y <= GAP_FALL_DEATH_Y_METERS) {
-      this.triggerDeath('gap_fall', 'gap', gapChunkId);
+      if (this.transitionActive || bb.invulnRemainingSec > 0) {
+        bb.y = bb.groundElevationMeters;
+        bb.vy = Math.max(0, profile.jumpVelocityMps * 0.7);
+      } else {
+        this.triggerDeath('gap_fall', 'gap', gapChunkId);
+      }
     }
   }
 
@@ -1545,18 +2142,38 @@ export class RunnerHfsm {
     bb.locomotion = 'airborne';
 
     this.incrementCombo();
-    const beatBonus = this.onBeatWindowActive ? 1.25 : 1.0;
+    const onBeat = this.onBeatWindowActive;
+    if (onBeat) {
+      bb.onBeatStreak += 1;
+    }
+    const beatBonus = onBeat ? ON_BEAT_MULTIPLIER : 1.0;
     bb.flowScore += Math.round(
       VAULT_FLOW_BONUS * bb.comboMultiplier * beatBonus,
     );
 
     this.evVault.obstacleKind = obs.kind;
-    this.evVault.onBeat = this.onBeatWindowActive;
+    this.evVault.onBeat = onBeat;
+    this.evVault.obstacleId = obs.id;
     this.eventBus.emit('player:vault', this.evVault);
+    this.emitRhythmOnBeat('swipe_up', false);
 
     if (isPerfect) {
       this.triggerHitStop('perfect_landing', this.profile.hitStopPerfectSec);
     }
+  }
+
+  /** Retorna o ID do corrimão em grind ativo, ou string vazia se fora de grind. */
+  getActiveGrindRailId(): string {
+    return this.grindRailId;
+  }
+
+  /** Retorna o progresso `[0, 1]` da manobra aérea ativa (0 fora de manobra). */
+  getActiveTrickProgress(): number {
+    if (this.trickDurationSec <= 0 || this.trickRemainingSec <= 0) {
+      return 0;
+    }
+    const p = 1 - this.trickRemainingSec / this.trickDurationSec;
+    return p < 0 ? 0 : p > 1 ? 1 : p;
   }
 
   private startWallRun(
@@ -1610,14 +2227,190 @@ export class RunnerHfsm {
     this.eventBus.emit('player:wall_run_end', this.evWallRunEnd);
   }
 
+  private performSkateOllie(
+    chargeRatio: number,
+    isCoyote: boolean,
+    isBuffered: boolean,
+    gesture: GestureType = 'swipe_up',
+  ): void {
+    const bb = this.blackboard;
+    const clamped = chargeRatio < 0 ? 0 : chargeRatio > 1 ? 1 : chargeRatio;
+    bb.isGrounded = false;
+    bb.isFastFalling = false;
+    bb.slideRemainingSec = 0;
+    bb.vy =
+      this.profile.jumpVelocityMps *
+      (1 + clamped * SKATE_OLLIE_MAX_VELOCITY_BONUS);
+    bb.locomotion = 'airborne';
+
+    this.evJump.modality = bb.modality;
+    this.evJump.isCoyote = isCoyote;
+    this.evJump.isBuffered = isBuffered;
+    this.eventBus.emit('player:jump', this.evJump);
+    this.emitRhythmOnBeat(gesture, true);
+  }
+
+  private startGrind(
+    railId: string,
+    railLane: LaneIndex,
+    railX: number,
+    railTopY: number,
+    railEndZ: number,
+    obsKey: number,
+  ): void {
+    const bb = this.blackboard;
+    bb.laneIndex = railLane;
+    bb.fromLaneIndex = railLane;
+    bb.targetLaneIndex = railLane;
+    bb.lateralX = railX;
+    bb.laneSwitchActive = false;
+    bb.laneSwitchElapsedSec = 0;
+
+    bb.isGrinding = true;
+    bb.isGrounded = false;
+    bb.isFastFalling = false;
+    bb.slideRemainingSec = 0;
+    bb.y = railTopY;
+    bb.vy = 0;
+    bb.locomotion = 'special';
+
+    // Encaixe em grind cancela qualquer giro pendente de forma limpa.
+    bb.activeTrick = null;
+    this.trickRemainingSec = 0;
+    this.trickDurationSec = 0;
+    this.bigAirActive = false;
+
+    this.grindRailId = railId;
+    this.grindTopY = railTopY;
+    this.grindElapsedSec = 0;
+    this.grindScoreAccumulator = 0;
+    this.activeGrindEndZ = railEndZ;
+    this.activeGrindObsKey = obsKey;
+
+    this.incrementCombo();
+    if (this.onBeatWindowActive) {
+      bb.onBeatStreak += 1;
+    }
+
+    this.evGrindStart.modality = bb.modality;
+    this.evGrindStart.railId = railId;
+    this.eventBus.emit('player:grind_start', this.evGrindStart);
+    this.emitRhythmOnBeat('tap', false);
+  }
+
+  private endGrind(): void {
+    const bb = this.blackboard;
+    if (!bb.isGrinding) {
+      return;
+    }
+    const durationSec = this.grindElapsedSec;
+    this.lastEndedGrindObsKey = this.activeGrindObsKey;
+    this.activeGrindEndZ = 0;
+    this.activeGrindObsKey = -1;
+    this.grindRailId = '';
+    this.grindTopY = 0;
+    this.grindElapsedSec = 0;
+    this.grindScoreAccumulator = 0;
+    bb.isGrinding = false;
+
+    this.evGrindEnd.modality = bb.modality;
+    this.evGrindEnd.durationSec = durationSec;
+    this.eventBus.emit('player:grind_end', this.evGrindEnd);
+  }
+
+  private triggerSkateTrick(
+    trickName: 'kickflip' | 'grab',
+    gesture: GestureType = 'hold_start',
+  ): boolean {
+    const bb = this.blackboard;
+    // Evita reiniciar a mesma manobra antes de concluir a janela inicial.
+    if (this.trickRemainingSec > SKATE_TRICK_DURATION_SEC * 0.5) {
+      return false;
+    }
+    bb.activeTrick = trickName;
+    this.trickDurationSec = SKATE_TRICK_DURATION_SEC;
+    this.trickRemainingSec = SKATE_TRICK_DURATION_SEC;
+
+    this.incrementCombo();
+    const onBeat = this.onBeatWindowActive;
+    if (onBeat) {
+      bb.onBeatStreak += 1;
+    }
+    const beatBonus = onBeat ? ON_BEAT_MULTIPLIER : 1.0;
+    const points = Math.round(
+      SKATE_TRICK_BASE_POINTS * bb.comboMultiplier * beatBonus,
+    );
+    bb.flowScore += points;
+    this.updateComboIntensity();
+
+    this.evTrick.modality = bb.modality;
+    this.evTrick.trickName = trickName;
+    this.evTrick.points = points;
+    this.evTrick.clean = true;
+    this.eventBus.emit('player:trick', this.evTrick);
+    this.emitRhythmOnBeat(gesture, false);
+    return true;
+  }
+
+  private findNearestMaskedLane(mask: number, playerX: number): LaneIndex | null {
+    let bestLane: LaneIndex | null = null;
+    let bestDist = Infinity;
+    for (let lane = 0; lane < 3; lane += 1) {
+      if (!hasLane(mask, lane as LaneIndex)) {
+        continue;
+      }
+      const dist = Math.abs(playerX - laneToX(lane as LaneIndex, this.profile.laneWidthMeters));
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestLane = lane as LaneIndex;
+      }
+    }
+    return bestLane;
+  }
+
+  private completeTransitionMode(): void {
+    const bb = this.blackboard;
+    const transitionId =
+      bb.activeTransitionId ??
+      resolveTransitionId(this.transitionFromModality, this.transitionToModality);
+    const wasPerfect = this.transitionPerfectTriggered;
+
+    this.transitionActive = false;
+    this.transitionElapsedSec = 0;
+    this.transitionPerfectTriggered = false;
+    bb.transitionProgress = 0;
+    bb.activeTransitionId = null;
+    bb.invulnRemainingSec = Math.max(
+      bb.invulnRemainingSec,
+      this.transitionInvulnAfterSec,
+    );
+
+    this.evTransitionComplete.transitionId = transitionId;
+    this.evTransitionComplete.fromModality = this.transitionFromModality;
+    this.evTransitionComplete.toModality = this.transitionToModality;
+    this.evTransitionComplete.perfect = wasPerfect;
+    this.evTransitionComplete.invulnSec = this.transitionInvulnAfterSec;
+    this.eventBus.emit('transition:complete', this.evTransitionComplete);
+  }
+
+  private updateComboIntensity(): void {
+    const raw = this.blackboard.comboCount / 26;
+    this.blackboard.comboIntensity = raw < 0 ? 0 : raw > 1 ? 1 : raw;
+  }
+
   private registerNearMiss(kind: ObstacleKind, clearanceMeters: number): void {
     const bb = this.blackboard;
     this.incrementCombo();
-    const beatBonus = this.onBeatWindowActive ? 1.25 : 1.0;
+    const onBeat = this.onBeatWindowActive;
+    if (onBeat) {
+      bb.onBeatStreak += 1;
+    }
+    const beatBonus = onBeat ? ON_BEAT_MULTIPLIER : 1.0;
     const bonusPoints = Math.round(
       NEAR_MISS_BASE_BONUS * bb.comboMultiplier * beatBonus,
     );
     bb.flowScore += bonusPoints;
+    this.updateComboIntensity();
 
     this.evNearMiss.clearanceMeters = clearanceMeters;
     this.evNearMiss.obstacleKind = kind;
@@ -1646,12 +2439,15 @@ export class RunnerHfsm {
       this.evRankChange.comboCount = bb.comboCount;
       this.eventBus.emit('style:rank_change', this.evRankChange);
     }
+    this.updateComboIntensity();
   }
 
   private resetCombo(): void {
     const bb = this.blackboard;
     const prevRank = bb.styleRank;
     bb.comboCount = 0;
+    bb.comboIntensity = 0;
+    bb.onBeatStreak = 0;
     bb.styleRank = 'D';
     bb.comboMultiplier = STYLE_RANK_MULTIPLIERS.D;
     if (prevRank !== 'D') {
@@ -1702,6 +2498,10 @@ export class RunnerHfsm {
     }
 
     this.endWallRun();
+    this.endGrind();
+    this.ollieCharging = false;
+    bb.ollieChargeRatio = 0;
+    bb.activeTrick = null;
     this.resetCombo();
     bb.runActive = false;
     bb.locomotion = 'dead';

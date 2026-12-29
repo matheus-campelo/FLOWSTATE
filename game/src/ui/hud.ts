@@ -1,10 +1,13 @@
 /**
- * FLOWSTATE — Controlador DOM do HUD / FTUE / Pausa-QA / Pôster de Resultado.
+ * FLOWSTATE — Controlador DOM do HUD / FTUE / Pausa-QA / Pôster de Resultado (M0 + M1).
  *
  * Princípios:
  * - Zero alocação e zero DOM thrashing por frame (dirty check via `DirtyHudTracker`).
  * - Linguagem HQ / Quadrinhos Hi-Fi Rush (styles.css).
  * - Sem joystick virtual; botões grandes no terço inferior (alcance do polegar).
+ * - Elementos M1 compactos: Style Rank (`D`..`S+` + barra de intensidade), `ON BEAT +25%`,
+ *   banner `"CRASH!"`/`"DROP!"` (+ `"PERFEITO!"`), near-miss `"RASPÃO!"` e HUD contextual de Skate
+ *   (Ollie Charge, `GRIND`, manobra ativa).
  */
 
 import type { PerfMetricsSnapshot, RunnerSnapshot } from '../core/contracts';
@@ -12,6 +15,7 @@ import {
   DirtyHudTracker,
   QUALITY_SELECTION_LABELS,
   QUALITY_SELECTION_OPTIONS,
+  computeRatioPercent,
   formatBenchmarkText,
   formatCoins,
   formatDeathSummary,
@@ -19,7 +23,11 @@ import {
   formatDistanceValue,
   formatDistrictLabel,
   formatDistrictNumber,
+  formatModalityLabel,
+  formatOnBeatPopup,
   formatSpeedKmh,
+  formatStyleRankLabel,
+  formatTrickLabel,
   type QualitySelection,
   type UiEventBadgeKind,
   type UiScreenState,
@@ -139,13 +147,27 @@ export class GameHud {
   private readonly hudDistValue: HTMLSpanElement;
   private readonly hudBestValue: HTMLSpanElement;
   private readonly hudDistrictValue: HTMLSpanElement;
+  private readonly hudModalityPill: HTMLDivElement;
+  private readonly hudModalityValue: HTMLSpanElement;
   private readonly hudSpeedValue: HTMLSpanElement;
   private readonly hudCoinValue: HTMLSpanElement;
   private readonly hudRankPill: HTMLDivElement;
   private readonly hudRankValue: HTMLSpanElement;
+  private readonly hudRankMeterFill: HTMLDivElement;
   private readonly hudMuteBtn: HTMLButtonElement;
   private readonly hudStumbleBanner: HTMLDivElement;
   private readonly hudEventStamp: HTMLDivElement;
+  private readonly hudOnBeatPop: HTMLDivElement;
+  private readonly hudTransitionBanner: HTMLDivElement;
+  private readonly hudTransitionWord: HTMLDivElement;
+  private readonly hudTransitionPerfect: HTMLDivElement;
+
+  // Nós dinâmicos — HUD contextual Skate (terço inferior compacto)
+  private readonly hudSkateBar: HTMLDivElement;
+  private readonly hudOllieWrap: HTMLDivElement;
+  private readonly hudOllieFill: HTMLDivElement;
+  private readonly hudGrindBadge: HTMLDivElement;
+  private readonly hudTrickBadge: HTMLDivElement;
 
   // Nós dinâmicos — Settings / Pause
   private readonly settingsTitle: HTMLHeadingElement;
@@ -166,8 +188,11 @@ export class GameHud {
   private readonly goDeathReason: HTMLParagraphElement;
   private readonly goDeathTip: HTMLParagraphElement;
 
-  // Controle de selos de evento e throttle do overlay de benchmark
+  // Controle de selos de evento, popups e throttle do overlay de benchmark
   private eventRemainingSec = 0;
+  private onBeatRemainingSec = 0;
+  private transitionRemainingSec = 0;
+  private transitionPerfectRemainingSec = 0;
   private activeEventKind: UiEventBadgeKind | null = null;
   private lastBenchText = '';
   private benchAccumSec = 0;
@@ -177,6 +202,7 @@ export class GameHud {
   private lastBenchVisible: boolean | null = null;
   private lastScreen: UiScreenState | null = null;
   private lastSettingsOpen: boolean | null = null;
+  private lastRankAttr = '';
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
@@ -215,7 +241,7 @@ export class GameHud {
     const logoWrap = el('div', 'fs-logo-wrap');
     logoWrap.append(
       el('h1', 'fs-logo', 'FLOWSTATE'),
-      el('span', 'fs-logo-tag', 'PARKOUR'),
+      el('span', 'fs-logo-tag', 'PARKOUR · SKATE'),
     );
     titleHero.appendChild(logoWrap);
 
@@ -228,7 +254,7 @@ export class GameHud {
       this.createGestureChip(ICON_SWIPE_LR, 'FAIXA'),
       this.createGestureChip(ICON_SWIPE_UP, 'SALTO'),
       this.createGestureChip(ICON_SWIPE_DOWN, 'SLIDE'),
-      this.createGestureChip(ICON_HOLD, 'PAREDE'),
+      this.createGestureChip(ICON_HOLD, 'OLLIE / PAREDE'),
     );
     titleBottom.append(cta, gestureRow);
 
@@ -256,11 +282,16 @@ export class GameHud {
     this.hudDistrictValue = el('span', '', 'DISTRITO 1');
     districtPill.appendChild(this.hudDistrictValue);
 
+    this.hudModalityPill = el('div', 'fs-mini-pill fs-mini-pill--parkour');
+    this.hudModalityPill.dataset.role = 'modality-pill';
+    this.hudModalityValue = el('span', '', 'PARKOUR');
+    this.hudModalityPill.appendChild(this.hudModalityValue);
+
     const speedPill = el('div', 'fs-mini-pill fs-mini-pill--speed');
     this.hudSpeedValue = el('span', '', '0 km/h');
     speedPill.appendChild(this.hudSpeedValue);
 
-    subRow.append(bestPill, districtPill, speedPill);
+    subRow.append(bestPill, districtPill, this.hudModalityPill, speedPill);
     hudLeft.append(distBadge, subRow);
 
     const hudRightStats = el('div', 'fs-hud-right-stats');
@@ -269,9 +300,18 @@ export class GameHud {
     this.hudCoinValue = el('span', '', '0');
     coinPill.append(coinDot, this.hudCoinValue);
 
-    this.hudRankPill = el('div', 'fs-rank-pill fs-hidden');
-    this.hudRankValue = el('span', '', 'D ×1');
-    this.hudRankPill.appendChild(this.hudRankValue);
+    // Selo HQ de Style Rank (`D`..`S+` + multiplicador `1×..8×` + barra sutil de intensidade)
+    this.hudRankPill = el('div', 'fs-rank-pill');
+    this.hudRankPill.dataset.role = 'style-rank-badge';
+    this.hudRankPill.dataset.rank = 'D';
+    this.hudRankValue = el('span', 'fs-rank-text', 'D ×1');
+    const rankMeter = el('div', 'fs-rank-meter');
+    this.hudRankMeterFill = el('div', 'fs-rank-meter-fill');
+    this.hudRankMeterFill.style.transform = 'scaleX(0)';
+    rankMeter.appendChild(this.hudRankMeterFill);
+    this.hudRankPill.append(this.hudRankValue, rankMeter);
+    this.lastRankAttr = 'D';
+
     hudRightStats.append(coinPill, this.hudRankPill);
 
     const hudButtons = el('div', 'fs-hud-buttons');
@@ -289,12 +329,51 @@ export class GameHud {
 
     hudTop.append(hudLeft, hudRightStats, hudButtons);
 
+    // Área central-alta de alertas transitórios (nunca bloqueia o avatar no centro)
     const hudAlerts = el('div', 'fs-hud-alerts');
     this.hudStumbleBanner = el('div', 'fs-stumble-banner fs-hidden', 'TROPEÇOU! CUIDADO!');
-    this.hudEventStamp = el('div', 'fs-event-stamp fs-hidden', '');
-    hudAlerts.append(this.hudStumbleBanner, this.hudEventStamp);
 
-    this.hudScreen.append(hudTop, hudAlerts);
+    this.hudTransitionBanner = el('div', 'fs-transition-banner fs-hidden');
+    this.hudTransitionBanner.dataset.role = 'transition-banner';
+    this.hudTransitionWord = el('div', 'fs-transition-word', 'CRASH!');
+    this.hudTransitionPerfect = el('div', 'fs-transition-perfect fs-hidden', 'PERFEITO!');
+    this.hudTransitionBanner.append(this.hudTransitionWord, this.hudTransitionPerfect);
+
+    this.hudOnBeatPop = el('div', 'fs-onbeat-pop fs-hidden', 'ON BEAT +25%');
+    this.hudOnBeatPop.dataset.role = 'on-beat-popup';
+
+    this.hudEventStamp = el('div', 'fs-event-stamp fs-hidden', '');
+    this.hudEventStamp.dataset.role = 'event-stamp';
+
+    hudAlerts.append(
+      this.hudStumbleBanner,
+      this.hudTransitionBanner,
+      this.hudOnBeatPop,
+      this.hudEventStamp,
+    );
+
+    // HUD contextual compacto de Skate (terço inferior — visível apenas quando ativo)
+    this.hudSkateBar = el('div', 'fs-skate-hud');
+    this.hudSkateBar.dataset.role = 'skate-hud';
+
+    this.hudOllieWrap = el('div', 'fs-ollie-wrap fs-hidden');
+    this.hudOllieWrap.dataset.role = 'ollie-charge';
+    this.hudOllieWrap.appendChild(el('span', 'fs-ollie-label', 'OLLIE'));
+    const ollieTrack = el('div', 'fs-ollie-track');
+    this.hudOllieFill = el('div', 'fs-ollie-fill');
+    this.hudOllieFill.style.transform = 'scaleX(0)';
+    ollieTrack.appendChild(this.hudOllieFill);
+    this.hudOllieWrap.appendChild(ollieTrack);
+
+    this.hudGrindBadge = el('div', 'fs-grind-badge fs-hidden', 'GRIND');
+    this.hudGrindBadge.dataset.role = 'grind-badge';
+
+    this.hudTrickBadge = el('div', 'fs-trick-badge fs-hidden', '');
+    this.hudTrickBadge.dataset.role = 'trick-badge';
+
+    this.hudSkateBar.append(this.hudOllieWrap, this.hudGrindBadge, this.hudTrickBadge);
+
+    this.hudScreen.append(hudTop, hudAlerts, this.hudSkateBar);
 
     // =======================================================================
     // 3. Painel de Pausa & Configurações / Debug QA
@@ -349,7 +428,7 @@ export class GameHud {
     const muteRow = el('button', 'fs-toggle-row');
     muteRow.type = 'button';
     this.mutePill = el('span', 'fs-toggle-pill fs-toggle-pill--on', 'ON');
-    muteRow.append(el('span', '', 'Áudio Sintetizado (SFX)'), this.mutePill);
+    muteRow.append(el('span', '', 'Áudio & Música (SFX + Beat)'), this.mutePill);
     muteRow.addEventListener('click', () => this.callbacks.onToggleMute());
 
     const benchRow = el('button', 'fs-toggle-row');
@@ -478,18 +557,22 @@ export class GameHud {
     return chip;
   }
 
-  /** Exibe um selo HQ curto (`VAULT!`, `WALL-RUN!`, `QUASE!`, `DISTRITO N!`). */
+  /** Re-dispara animação CSS de pop sem alocar nós no DOM. */
+  private retriggerCssAnimation(node: HTMLElement): void {
+    node.style.animation = 'none';
+    void node.offsetWidth;
+    node.style.animation = '';
+  }
+
+  /** Exibe um selo HQ curto (`VAULT!`, `WALL-RUN!`, `RASPÃO!`, `KICKFLIP`, `DISTRITO N!`). */
   showEventBadge(kind: UiEventBadgeKind, label: string, durationSec = 0.85): void {
     this.eventRemainingSec = durationSec;
     if (this.activeEventKind !== kind) {
       this.hudEventStamp.className = `fs-event-stamp fs-event-stamp--${kind}`;
       this.activeEventKind = kind;
     } else {
-      // Re-dispara animação CSS de pop sem criar elementos novos.
       this.hudEventStamp.classList.remove('fs-hidden');
-      this.hudEventStamp.style.animation = 'none';
-      void this.hudEventStamp.offsetWidth;
-      this.hudEventStamp.style.animation = '';
+      this.retriggerCssAnimation(this.hudEventStamp);
     }
     if (this.hudEventStamp.textContent !== label) {
       this.hudEventStamp.textContent = label;
@@ -497,12 +580,67 @@ export class GameHud {
     setHidden(this.hudEventStamp, false);
   }
 
+  /** Exibe brevemente o pop-up `ON BEAT +25%` com fade automático. */
+  showOnBeatPopup(streak = 1, durationSec = 0.65): void {
+    const label = formatOnBeatPopup(streak);
+    if (this.hudOnBeatPop.textContent !== label) {
+      this.hudOnBeatPop.textContent = label;
+    }
+    this.onBeatRemainingSec = durationSec;
+    setHidden(this.hudOnBeatPop, false);
+    this.retriggerCssAnimation(this.hudOnBeatPop);
+  }
+
+  /** Exibe o banner HQ de transição (`"CRASH!"` / `"DROP!"`) com selo opcional `"PERFEITO!"`. */
+  showTransitionBanner(
+    onomatopoeia: string,
+    options?: { readonly perfect?: boolean; readonly durationSec?: number },
+  ): void {
+    if (this.hudTransitionWord.textContent !== onomatopoeia) {
+      this.hudTransitionWord.textContent = onomatopoeia;
+    }
+    const isDrop = onomatopoeia === 'DROP!';
+    const isCrash = onomatopoeia === 'CRASH!';
+    const isSubtitle = !isDrop && !isCrash;
+    this.hudTransitionWord.classList.toggle('fs-transition-word--drop', isDrop);
+    this.hudTransitionWord.classList.toggle('fs-transition-word--subtitle', isSubtitle);
+    this.transitionRemainingSec = options?.durationSec ?? 1.8;
+    if (options?.perfect === true) {
+      this.transitionPerfectRemainingSec = this.transitionRemainingSec;
+      setHidden(this.hudTransitionPerfect, false);
+    } else if (this.transitionPerfectRemainingSec <= 0) {
+      setHidden(this.hudTransitionPerfect, true);
+    }
+    setHidden(this.hudTransitionBanner, false);
+    this.retriggerCssAnimation(this.hudTransitionBanner);
+  }
+
+  /** Acende o selo `"PERFEITO!"` no banner de transição (ex.: evento `transition:perfect`). */
+  showTransitionPerfect(durationSec = 1.4): void {
+    this.transitionPerfectRemainingSec = durationSec;
+    if (this.transitionRemainingSec < durationSec) {
+      this.transitionRemainingSec = durationSec;
+    }
+    setHidden(this.hudTransitionBanner, false);
+    setHidden(this.hudTransitionPerfect, false);
+    this.retriggerCssAnimation(this.hudTransitionPerfect);
+  }
+
   /** Limpa avisos transitórios ao reiniciar ou voltar ao início. */
   clearEventBadges(): void {
     this.eventRemainingSec = 0;
+    this.onBeatRemainingSec = 0;
+    this.transitionRemainingSec = 0;
+    this.transitionPerfectRemainingSec = 0;
     this.activeEventKind = null;
     setHidden(this.hudEventStamp, true);
     setHidden(this.hudStumbleBanner, true);
+    setHidden(this.hudOnBeatPop, true);
+    setHidden(this.hudTransitionBanner, true);
+    setHidden(this.hudTransitionPerfect, true);
+    setHidden(this.hudOllieWrap, true);
+    setHidden(this.hudGrindBadge, true);
+    setHidden(this.hudTrickBadge, true);
     this.dirty.reset();
   }
 
@@ -581,7 +719,7 @@ export class GameHud {
       }
     }
 
-    // 3. Atualização dirty-checked do HUD de corrida
+    // 3. Atualização dirty-checked do HUD de corrida (zero DOM thrashing por frame)
     const changes = this.dirty.evaluate(snapshot);
     if (changes.anyChanged) {
       if (changes.distanceChanged) {
@@ -598,6 +736,12 @@ export class GameHud {
       if (changes.districtChanged) {
         this.hudDistrictValue.textContent = formatDistrictLabel(snapshot.districtIndex);
       }
+      if (changes.modalityChanged) {
+        this.hudModalityValue.textContent = formatModalityLabel(snapshot.modality);
+        const isSkate = snapshot.modality === 'skate';
+        this.hudModalityPill.classList.toggle('fs-mini-pill--skate', isSkate);
+        this.hudModalityPill.classList.toggle('fs-mini-pill--parkour', !isSkate);
+      }
       if (changes.speedChanged) {
         this.hudSpeedValue.textContent = formatSpeedKmh(snapshot.speedMps);
       }
@@ -605,21 +749,79 @@ export class GameHud {
         setHidden(this.hudStumbleBanner, !snapshot.isStumbled);
       }
       if (changes.rankChanged) {
-        if (snapshot.comboCount > 0) {
-          this.hudRankValue.textContent = `${snapshot.styleRank} ×${snapshot.comboMultiplier}`;
-          setHidden(this.hudRankPill, false);
+        this.hudRankValue.textContent = formatStyleRankLabel(
+          snapshot.styleRank,
+          snapshot.comboMultiplier,
+        );
+        if (this.lastRankAttr !== snapshot.styleRank) {
+          this.lastRankAttr = snapshot.styleRank;
+          this.hudRankPill.dataset.rank = snapshot.styleRank;
+        }
+        const showRank =
+          snapshot.comboCount > 0 ||
+          snapshot.comboIntensity > 0 ||
+          snapshot.modality === 'skate';
+        setHidden(this.hudRankPill, !showRank);
+      }
+      if (changes.comboIntensityChanged) {
+        const intensityPct = computeRatioPercent(snapshot.comboIntensity);
+        this.hudRankMeterFill.style.transform = `scaleX(${intensityPct / 100})`;
+      }
+      if (changes.ollieChanged) {
+        const olliePct = computeRatioPercent(snapshot.ollieChargeRatio);
+        if (olliePct > 0) {
+          this.hudOllieFill.style.transform = `scaleX(${olliePct / 100})`;
+          setHidden(this.hudOllieWrap, false);
         } else {
-          setHidden(this.hudRankPill, true);
+          this.hudOllieFill.style.transform = 'scaleX(0)';
+          setHidden(this.hudOllieWrap, true);
+        }
+      }
+      if (changes.grindChanged) {
+        setHidden(this.hudGrindBadge, !snapshot.isGrinding);
+      }
+      if (changes.trickChanged) {
+        const label = formatTrickLabel(snapshot.activeTrick);
+        if (label.length > 0) {
+          if (this.hudTrickBadge.textContent !== label) {
+            this.hudTrickBadge.textContent = label;
+          }
+          setHidden(this.hudTrickBadge, false);
+        } else {
+          setHidden(this.hudTrickBadge, true);
         }
       }
     }
 
-    // 4. Countdown de selo de ação transitório
-    if (this.eventRemainingSec > 0 && options.screen === 'playing') {
-      this.eventRemainingSec -= dtSec;
-      if (this.eventRemainingSec <= 0) {
-        this.eventRemainingSec = 0;
-        setHidden(this.hudEventStamp, true);
+    // 4. Countdown dos selos e popups transitórios
+    if (options.screen === 'playing' && dtSec > 0) {
+      if (this.eventRemainingSec > 0) {
+        this.eventRemainingSec -= dtSec;
+        if (this.eventRemainingSec <= 0) {
+          this.eventRemainingSec = 0;
+          setHidden(this.hudEventStamp, true);
+        }
+      }
+      if (this.onBeatRemainingSec > 0) {
+        this.onBeatRemainingSec -= dtSec;
+        if (this.onBeatRemainingSec <= 0) {
+          this.onBeatRemainingSec = 0;
+          setHidden(this.hudOnBeatPop, true);
+        }
+      }
+      if (this.transitionRemainingSec > 0) {
+        this.transitionRemainingSec -= dtSec;
+        if (this.transitionRemainingSec <= 0) {
+          this.transitionRemainingSec = 0;
+          setHidden(this.hudTransitionBanner, true);
+        }
+      }
+      if (this.transitionPerfectRemainingSec > 0) {
+        this.transitionPerfectRemainingSec -= dtSec;
+        if (this.transitionPerfectRemainingSec <= 0) {
+          this.transitionPerfectRemainingSec = 0;
+          setHidden(this.hudTransitionPerfect, true);
+        }
       }
     }
 

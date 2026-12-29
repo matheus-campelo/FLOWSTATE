@@ -103,6 +103,11 @@ class BloomOutput extends Pass {
   }
 }
 
+export interface RacePipelineOptions {
+  /** Carrega `./arara/env_rio.hdr` como IBL padrão (default `true` para preservar o Voo da Arara). */
+  readonly loadDefaultEnvironment?: boolean;
+}
+
 export class RacePipeline {
   private readonly sun = new T.DirectionalLight(0xffe6c5, 2.35);
   private readonly sky = new T.HemisphereLight(0xcce6ff, 0xffcab0, 0.51);
@@ -122,7 +127,9 @@ export class RacePipeline {
     private readonly scene: T.Scene,
     private readonly camera: T.Camera,
     manager?: T.LoadingManager,
+    options?: RacePipelineOptions,
   ) {
+    const loadDefaultEnvironment = options?.loadDefaultEnvironment ?? true;
     renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.98;
@@ -153,7 +160,7 @@ export class RacePipeline {
       ? (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)
       : null;
     this.samples = supported?.includes(4) ? 4 : supported?.includes(2) ? 2 : 0;
-    if (this.hdr) {
+    if (this.hdr && loadDefaultEnvironment) {
       new RGBELoader(manager).load(
         './arara/env_rio.hdr',
         (texture) => {

@@ -67,6 +67,8 @@ export interface SolvabilitySimulatorOptions {
   readonly chunks: readonly ChunkDescriptor[];
   readonly portalChunk?: ChunkDescriptor;
   readonly breatherChunk?: ChunkDescriptor;
+  /** Chunks opcionais de transição coreografada a validar e incluir no pool. */
+  readonly transitionChunks?: readonly ChunkDescriptor[];
   /** Total de combinações (transições de chunk) a percorrer. Padrão: 10.000. */
   readonly totalCombinations?: number;
   /** Semente determinística do PRNG. Padrão: 20261229. */
@@ -217,6 +219,9 @@ function simulatePairAt60Hz(
     for (let i = 0; i < obsList.length; i += 1) {
       const obs = obsList[i];
       if (obs === undefined || isAssistiveObstacle(obs)) {
+        if (i === nextObsIdx) {
+          nextObsIdx += 1;
+        }
         continue;
       }
       if (obs.kind === 'gap' && obs.lengthMeters > maxGap) {
@@ -302,6 +307,14 @@ export function runSolvabilitySimulation(
   }
   if (options.breatherChunk !== undefined) {
     pool.push(options.breatherChunk);
+  }
+  if (options.transitionChunks !== undefined) {
+    for (let i = 0; i < options.transitionChunks.length; i += 1) {
+      const chunk = options.transitionChunks[i];
+      if (chunk !== undefined) {
+        pool.push(chunk);
+      }
+    }
   }
 
   const minSpeed = profile.baseSpeedMps;

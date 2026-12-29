@@ -215,4 +215,54 @@ describe('SfxSynth', () => {
     expect(state.oscillators.length).toBe(oscCountBeforeMute + 1);
     synth.dispose();
   });
+
+  it('synthesizes all Skate/M1 SFX, manages grind_loop cleanly, and respects voice cap', async () => {
+    const { ctx, state } = createMockAudioContext();
+    const synth = new SfxSynth({
+      maxVoices: 10,
+      contextFactory: () => ctx,
+      randomFn: () => 0.5,
+    });
+
+    await synth.initialize();
+
+    const m1Ids = [
+      'transition_crash',
+      'transition_drop',
+      'grind_loop',
+      'trick',
+      'near_miss',
+      'rank_up',
+      'on_beat',
+      'jump',
+      'vault',
+      'land',
+      'stumble',
+      'death',
+      'coin',
+      'flow_orb',
+      'district_portal',
+    ] as const;
+
+    for (const id of m1Ids) {
+      synth.play(id);
+      expect(synth.getActiveVoiceCount()).toBeLessThanOrEqual(10);
+    }
+
+    // Start a fresh grind_loop, verify deduplication, then verify clean stopLoop teardown
+    synth.stopAll();
+    const sourcesBeforeLoop = state.sources.length;
+    synth.play('grind_loop');
+    expect(state.sources.length).toBe(sourcesBeforeLoop + 1);
+    synth.play('grind_loop');
+    expect(state.sources.length).toBe(sourcesBeforeLoop + 1);
+
+    const grindLoopSrc = state.sources[state.sources.length - 1];
+    expect(grindLoopSrc?.loop).toBe(true);
+    synth.stopLoop('grind_loop');
+    expect(grindLoopSrc?.stop).toHaveBeenCalled();
+    expect(grindLoopSrc?.disconnect).toHaveBeenCalled();
+
+    synth.dispose();
+  });
 });

@@ -257,20 +257,26 @@ export class SfxSynth implements ISfxPlayer {
         this.synthUiTap(ctx, outNode, now, volume, pitch);
         break;
       case 'rank_up':
+        this.synthRankUp(ctx, outNode, now, volume, pitch);
+        break;
       case 'on_beat':
-        this.synthSparkChime(ctx, outNode, now, volume, pitch);
+        this.synthOnBeat(ctx, outNode, now, volume, pitch);
         break;
       case 'grind_loop':
-        this.synthWallRunLoop(ctx, outNode, now, volume * 0.8, pitch * 1.3, id);
+        this.synthGrindLoop(ctx, outNode, now, volume, pitch);
         break;
       case 'transition_crash':
+        this.synthTransitionCrash(ctx, outNode, now, volume, pitch);
+        break;
+      case 'transition_drop':
+        this.synthTransitionDrop(ctx, outNode, now, volume, pitch);
+        break;
       case 'transition_splash':
       case 'transition_freeze':
-      case 'transition_drop':
         this.synthPortal(ctx, outNode, now, volume, pitch * 0.92);
         break;
       case 'trick':
-        this.synthVault(ctx, outNode, now, volume, pitch * 1.18);
+        this.synthTrick(ctx, outNode, now, volume, pitch);
         break;
     }
   }
@@ -910,23 +916,334 @@ export class SfxSynth implements ISfxPlayer {
     this.synthToneFallback(ctx, out, 'ui_tap', now, 620 * pitch, 820 * pitch, 0.06, volume * 0.55);
   }
 
-  private synthSparkChime(
+  private synthRankUp(
     ctx: SynthAudioContext,
     out: SynthAudioNode,
     now: number,
     volume: number,
     pitch: number,
   ): void {
-    this.synthToneFallback(
-      ctx,
-      out,
-      'on_beat',
-      now,
-      587.33 * pitch,
-      1174.66 * pitch,
-      0.19,
-      volume * 0.65,
-    );
+    const duration = 0.42;
+    const root = ctx.createOscillator();
+    const rootGain = ctx.createGain();
+    root.type = 'triangle';
+    root.frequency.setValueAtTime(523.25 * pitch, now); // C5
+    root.frequency.setValueAtTime(659.25 * pitch, now + 0.08); // E5
+    root.frequency.setValueAtTime(783.99 * pitch, now + 0.16); // G5
+    root.frequency.setValueAtTime(1046.5 * pitch, now + 0.24); // C6
+
+    rootGain.gain.setValueAtTime(0.001, now);
+    rootGain.gain.linearRampToValueAtTime(0.24 * volume, now + 0.015);
+    rootGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    root.connect(rootGain);
+    rootGain.connect(out);
+    root.start(now);
+    root.stop(now + duration + 0.02);
+
+    const fifth = ctx.createOscillator();
+    const fifthGain = ctx.createGain();
+    fifth.type = 'sine';
+    fifth.frequency.setValueAtTime(783.99 * pitch, now + 0.08); // G5
+    fifth.frequency.exponentialRampToValueAtTime(1567.98 * pitch, now + duration); // G6
+
+    fifthGain.gain.setValueAtTime(0.001, now + 0.08);
+    fifthGain.gain.linearRampToValueAtTime(0.14 * volume, now + 0.1);
+    fifthGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    fifth.connect(fifthGain);
+    fifthGain.connect(out);
+    fifth.start(now + 0.08);
+    fifth.stop(now + duration + 0.02);
+
+    this.registerVoice('rank_up', now + duration + 0.03, false, () => {
+      this.safeStopNode(root);
+      this.safeStopNode(fifth);
+      rootGain.disconnect();
+      fifthGain.disconnect();
+    });
+  }
+
+  private synthOnBeat(
+    ctx: SynthAudioContext,
+    out: SynthAudioNode,
+    now: number,
+    volume: number,
+    pitch: number,
+  ): void {
+    const duration = 0.16;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880 * pitch, now); // A5
+    osc.frequency.exponentialRampToValueAtTime(1318.51 * pitch, now + 0.06); // E6
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22 * volume, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + duration + 0.01);
+
+    const sparkle = ctx.createOscillator();
+    const sparkleGain = ctx.createGain();
+    sparkle.type = 'triangle';
+    sparkle.frequency.setValueAtTime(1760 * pitch, now); // A6
+
+    sparkleGain.gain.setValueAtTime(0.001, now);
+    sparkleGain.gain.linearRampToValueAtTime(0.1 * volume, now + 0.004);
+    sparkleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+    sparkle.connect(sparkleGain);
+    sparkleGain.connect(out);
+    sparkle.start(now);
+    sparkle.stop(now + 0.11);
+
+    this.registerVoice('on_beat', now + duration + 0.02, false, () => {
+      this.safeStopNode(osc);
+      this.safeStopNode(sparkle);
+      gain.disconnect();
+      sparkleGain.disconnect();
+    });
+  }
+
+  private synthGrindLoop(
+    ctx: SynthAudioContext,
+    out: SynthAudioNode,
+    now: number,
+    volume: number,
+    pitch: number,
+  ): void {
+    const ring = ctx.createOscillator();
+    const ringGain = ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(520 * pitch, now);
+    ringGain.gain.setValueAtTime(0.001, now);
+    ringGain.gain.linearRampToValueAtTime(0.05 * volume, now + 0.04);
+    ring.connect(ringGain);
+    ringGain.connect(out);
+    ring.start(now);
+
+    if (!this.noiseBuffer) {
+      this.registerVoice('grind_loop', Number.POSITIVE_INFINITY, true, () => {
+        this.safeStopNode(ring);
+        ringGain.disconnect();
+      });
+      return;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    src.playbackRate.setValueAtTime(1.15 * pitch, now);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2200 * pitch, now);
+    filter.Q.setValueAtTime(5.5, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14 * volume, now + 0.035);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(now);
+
+    this.registerVoice('grind_loop', Number.POSITIVE_INFINITY, true, () => {
+      this.safeStopNode(src);
+      this.safeStopNode(ring);
+      filter.disconnect();
+      gain.disconnect();
+      ringGain.disconnect();
+    });
+  }
+
+  private synthTransitionCrash(
+    ctx: SynthAudioContext,
+    out: SynthAudioNode,
+    now: number,
+    volume: number,
+    pitch: number,
+  ): void {
+    const duration = 0.46;
+
+    // Impacto sub-grave
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145 * pitch, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.28);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.36 * volume, now + 0.008);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.36);
+
+    // Transiente elétrico HQ (sawtooth filtrado)
+    const crunch = ctx.createOscillator();
+    const crunchFilter = ctx.createBiquadFilter();
+    const crunchGain = ctx.createGain();
+    crunch.type = 'sawtooth';
+    crunch.frequency.setValueAtTime(420 * pitch, now);
+    crunch.frequency.exponentialRampToValueAtTime(95 * pitch, now + 0.22);
+    crunchFilter.type = 'lowpass';
+    crunchFilter.frequency.setValueAtTime(2800 * pitch, now);
+    crunchFilter.frequency.exponentialRampToValueAtTime(320, now + 0.24);
+    crunchGain.gain.setValueAtTime(0.001, now);
+    crunchGain.gain.linearRampToValueAtTime(0.22 * volume, now + 0.006);
+    crunchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    crunch.connect(crunchFilter);
+    crunchFilter.connect(crunchGain);
+    crunchGain.connect(out);
+    crunch.start(now);
+    crunch.stop(now + 0.28);
+
+    // Explosão de ruído / estilhaço de placa com sweep de bandpass
+    const noise = this.noiseBuffer ? ctx.createBufferSource() : null;
+    const noiseFilter = noise ? ctx.createBiquadFilter() : null;
+    const noiseGain = noise ? ctx.createGain() : null;
+    if (noise && noiseFilter && noiseGain && this.noiseBuffer) {
+      noise.buffer = this.noiseBuffer;
+      noise.loop = false;
+      noise.playbackRate.setValueAtTime(pitch, now);
+      noiseFilter.type = 'bandpass';
+      noiseFilter.Q.setValueAtTime(1.2, now);
+      noiseFilter.frequency.setValueAtTime(2600 * pitch, now);
+      noiseFilter.frequency.exponentialRampToValueAtTime(360, now + duration);
+      noiseGain.gain.setValueAtTime(0.001, now);
+      noiseGain.gain.linearRampToValueAtTime(0.32 * volume, now + 0.01);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      noise.connect(noiseFilter);
+      noiseFilter.connect(noiseGain);
+      noiseGain.connect(out);
+      noise.start(now);
+      noise.stop(now + duration + 0.02);
+    }
+
+    this.registerVoice('transition_crash', now + duration + 0.03, false, () => {
+      this.safeStopNode(sub);
+      this.safeStopNode(crunch);
+      if (noise) this.safeStopNode(noise);
+      subGain.disconnect();
+      crunchFilter.disconnect();
+      crunchGain.disconnect();
+      if (noiseFilter) noiseFilter.disconnect();
+      if (noiseGain) noiseGain.disconnect();
+    });
+  }
+
+  private synthTransitionDrop(
+    ctx: SynthAudioContext,
+    out: SynthAudioNode,
+    now: number,
+    volume: number,
+    pitch: number,
+  ): void {
+    const duration = 0.36;
+
+    const drop = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    drop.type = 'sawtooth';
+    drop.frequency.setValueAtTime(320 * pitch, now);
+    drop.frequency.exponentialRampToValueAtTime(52 * pitch, now + duration);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1800 * pitch, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + duration);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.28 * volume, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    drop.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    drop.start(now);
+    drop.stop(now + duration + 0.02);
+
+    // Pop seco de skate batendo no piso
+    const pop = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime(920 * pitch, now);
+    pop.frequency.exponentialRampToValueAtTime(220 * pitch, now + 0.065);
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(0.2 * volume, now + 0.005);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    pop.connect(popGain);
+    popGain.connect(out);
+    pop.start(now);
+    pop.stop(now + 0.085);
+
+    this.registerVoice('transition_drop', now + duration + 0.03, false, () => {
+      this.safeStopNode(drop);
+      this.safeStopNode(pop);
+      filter.disconnect();
+      gain.disconnect();
+      popGain.disconnect();
+    });
+  }
+
+  private synthTrick(
+    ctx: SynthAudioContext,
+    out: SynthAudioNode,
+    now: number,
+    volume: number,
+    pitch: number,
+  ): void {
+    const duration = 0.22;
+
+    // Pop ágil do shape + brilho ascendente
+    const pop = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime(260 * pitch, now);
+    pop.frequency.exponentialRampToValueAtTime(900 * pitch, now + 0.14);
+    pop.frequency.exponentialRampToValueAtTime(660 * pitch, now + duration);
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(0.24 * volume, now + 0.008);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    pop.connect(popGain);
+    popGain.connect(out);
+    pop.start(now);
+    pop.stop(now + duration + 0.01);
+
+    // Whoosh de rotação da prancha
+    const noise = this.noiseBuffer ? ctx.createBufferSource() : null;
+    const filter = noise ? ctx.createBiquadFilter() : null;
+    const noiseGain = noise ? ctx.createGain() : null;
+    if (noise && filter && noiseGain && this.noiseBuffer) {
+      noise.buffer = this.noiseBuffer;
+      noise.loop = false;
+      noise.playbackRate.setValueAtTime(pitch, now);
+      filter.type = 'bandpass';
+      filter.Q.setValueAtTime(2.6, now);
+      filter.frequency.setValueAtTime(1100 * pitch, now);
+      filter.frequency.exponentialRampToValueAtTime(3200 * pitch, now + 0.16);
+      noiseGain.gain.setValueAtTime(0.001, now);
+      noiseGain.gain.linearRampToValueAtTime(0.16 * volume, now + 0.025);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(out);
+      noise.start(now);
+      noise.stop(now + 0.2);
+    }
+
+    this.registerVoice('trick', now + duration + 0.02, false, () => {
+      this.safeStopNode(pop);
+      if (noise) this.safeStopNode(noise);
+      popGain.disconnect();
+      if (filter) filter.disconnect();
+      if (noiseGain) noiseGain.disconnect();
+    });
   }
 
   private synthToneFallback(

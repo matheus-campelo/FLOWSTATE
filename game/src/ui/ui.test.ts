@@ -23,11 +23,14 @@ import {
   PARKOUR_PROFILE,
 } from '../modes/parkour';
 import { ChunkStreamer } from '../track';
+import { GameHud, type HudSyncOptions } from './hud';
 import {
   ChunkSyncBuffer,
   DirtyHudTracker,
   IDLE_RENDER_INTERVAL_MS,
+  STYLE_RANK_COLORS,
   UiStateMachine,
+  computeRatioPercent,
   formatBenchmarkText,
   formatCoins,
   formatDeathSummary,
@@ -35,7 +38,11 @@ import {
   formatDistanceValue,
   formatDistrictLabel,
   formatDistrictNumber,
+  formatModalityLabel,
+  formatOnBeatPopup,
   formatSpeedKmh,
+  formatStyleRankLabel,
+  formatTrickLabel,
   shouldRenderFrameForState,
 } from './hud-state';
 
@@ -390,5 +397,351 @@ describe('Headless simulation integration (ChunkStreamer + RunnerHfsm + ChunkSyn
     expect(views[1]?.collectedMask ?? 0).toBe(0);
     expect(views[0]?.collectedIds).toBeUndefined();
     expect(views[1]?.collectedIds).toBeUndefined();
+  });
+});
+
+// ============================================================================
+// M1 HUD helpers, DirtyHudTracker M1 fields & GameHud DOM state
+// ============================================================================
+
+interface FakeClassList {
+  add: (...tokens: string[]) => void;
+  remove: (...tokens: string[]) => void;
+  toggle: (token: string, force?: boolean) => boolean;
+  contains: (token: string) => boolean;
+}
+
+class FakeElement {
+  readonly tagName: string;
+  readonly children: FakeElement[] = [];
+  readonly dataset: Record<string, string> = {};
+  readonly style: Record<string, string> = {};
+  readonly attributes: Record<string, string> = {};
+  private _className = '';
+  private _textContent = '';
+  type = '';
+  readonly offsetWidth = 0;
+
+  readonly classList: FakeClassList = {
+    add: (...tokens: string[]) => {
+      const set = new Set(this._className.split(/\s+/).filter(Boolean));
+      for (const t of tokens) set.add(t);
+      this._className = [...set].join(' ');
+    },
+    remove: (...tokens: string[]) => {
+      const set = new Set(this._className.split(/\s+/).filter(Boolean));
+      for (const t of tokens) set.delete(t);
+      this._className = [...set].join(' ');
+    },
+    toggle: (token: string, force?: boolean) => {
+      const has = this.classList.contains(token);
+      const shouldAdd = force !== undefined ? force : !has;
+      if (shouldAdd) this.classList.add(token);
+      else this.classList.remove(token);
+      return shouldAdd;
+    },
+    contains: (token: string) =>
+      this._className.split(/\s+/).filter(Boolean).includes(token),
+  };
+
+  constructor(tagName: string) {
+    this.tagName = tagName.toUpperCase();
+  }
+
+  get className(): string {
+    return this._className;
+  }
+
+  set className(value: string) {
+    this._className = value;
+  }
+
+  get textContent(): string {
+    return this._textContent;
+  }
+
+  set textContent(value: string | null) {
+    this._textContent = value ?? '';
+  }
+
+  appendChild(child: FakeElement): FakeElement {
+    this.children.push(child);
+    return child;
+  }
+
+  append(...nodes: FakeElement[]): void {
+    for (const n of nodes) this.children.push(n);
+  }
+
+  replaceChildren(...nodes: FakeElement[]): void {
+    this.children.length = 0;
+    for (const n of nodes) this.children.push(n);
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
+
+  addEventListener(): void {
+    // No-op in headless unit tests.
+  }
+
+  remove(): void {
+    // No-op.
+  }
+
+  findByRole(role: string): FakeElement | null {
+    if (this.dataset.role === role) return this;
+    for (const child of this.children) {
+      const found = child.findByRole(role);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+}
+
+function withFakeDocument<T>(run: () => T): T {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document: unknown }).document = {
+    createElement: (tag: string) => new FakeElement(tag),
+    createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
+  };
+  try {
+    return run();
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document: unknown }).document = prevDoc;
+    }
+  }
+}
+
+describe('M1 HUD formatting helpers & extended DirtyHudTracker', () => {
+  it('formats Style Rank, modality, trick, ON BEAT popup and clamped ratios', () => {
+    expect(formatStyleRankLabel('D', 1)).toBe('D ×1');
+    expect(formatStyleRankLabel('S+', 8)).toBe('S+ ×8');
+    expect(formatStyleRankLabel('A', 0)).toBe('A ×1');
+
+    // Art bible check: never pure black in rank badge palette.
+    for (const entry of Object.values(STYLE_RANK_COLORS)) {
+      expect(entry.bg.toLowerCase()).not.toBe('#000000');
+      expect(entry.fg.toLowerCase()).not.toBe('#000000');
+    }
+
+    expect(formatModalityLabel('parkour')).toBe('PARKOUR');
+    expect(formatModalityLabel('skate')).toBe('SKATE');
+
+    expect(formatTrickLabel(null)).toBe('');
+    expect(formatTrickLabel('kickflip')).toBe('KICKFLIP');
+    expect(formatTrickLabel('indy_grab')).toBe('INDY GRAB');
+
+    expect(formatOnBeatPopup(1)).toBe('ON BEAT +25%');
+    expect(formatOnBeatPopup(4)).toBe('ON BEAT +25% ×4');
+
+    expect(computeRatioPercent(-0.4)).toBe(0);
+    expect(computeRatioPercent(0.556)).toBe(56);
+    expect(computeRatioPercent(1.7)).toBe(100);
+  });
+
+  it('tracks M1 Skate, rhythm and comboIntensity changes without spurious dirty flags', () => {
+    const tracker = new DirtyHudTracker();
+    const snap = createInitialRunnerSnapshot(0, true);
+
+    tracker.evaluate(snap);
+    // Unchanged frame must remain clean.
+    expect(tracker.evaluate(snap).anyChanged).toBe(false);
+
+    snap.modality = 'skate';
+    const modChange = tracker.evaluate(snap);
+    expect(modChange.modalityChanged).toBe(true);
+    expect(modChange.grindChanged).toBe(false);
+
+    snap.ollieChargeRatio = 0.65;
+    const ollieChange = tracker.evaluate(snap);
+    expect(ollieChange.ollieChanged).toBe(true);
+    expect(ollieChange.modalityChanged).toBe(false);
+
+    snap.isGrinding = true;
+    expect(tracker.evaluate(snap).grindChanged).toBe(true);
+
+    snap.activeTrick = 'kickflip';
+    expect(tracker.evaluate(snap).trickChanged).toBe(true);
+
+    snap.comboIntensity = 0.72;
+    expect(tracker.evaluate(snap).comboIntensityChanged).toBe(true);
+
+    snap.onBeatStreak = 3;
+    expect(tracker.evaluate(snap).onBeatStreakChanged).toBe(true);
+
+    // Sub-percent jitter should not trigger DOM mutation.
+    snap.comboIntensity = 0.722;
+    expect(tracker.evaluate(snap).comboIntensityChanged).toBe(false);
+  });
+});
+
+describe('GameHud M1 states (Style Rank, ON BEAT, Ollie, Grind, CRASH!, near-miss)', () => {
+  const noop = () => undefined;
+  const createHudOptions = (muted = false): HudSyncOptions => ({
+    screen: 'playing',
+    settingsOpen: false,
+    isNewRecord: false,
+    qualitySelection: 'high',
+    steppedAnimEnabled: true,
+    muted,
+    benchmarkVisible: false,
+  });
+
+  it('updates Style Rank badge, intensity bar, modality pill and Skate contextual HUD', () => {
+    withFakeDocument(() => {
+      const hud = new GameHud({
+        onStartRun: noop,
+        onTogglePause: noop,
+        onResume: noop,
+        onRestart: noop,
+        onReturnToTitle: noop,
+        onOpenTitleSettings: noop,
+        onCloseTitleSettings: noop,
+        onSelectQuality: noop,
+        onToggleSteppedAnim: noop,
+        onToggleMute: noop,
+        onToggleBenchmark: noop,
+      });
+
+      const root = hud.root as unknown as FakeElement;
+      const metrics = createInitialPerfMetricsSnapshot('high');
+      const snap = createInitialRunnerSnapshot(100, true);
+      snap.modality = 'skate';
+      snap.styleRank = 'S';
+      snap.comboCount = 18;
+      snap.comboMultiplier = 6;
+      snap.comboIntensity = 0.8;
+      snap.ollieChargeRatio = 0.55;
+      snap.isGrinding = true;
+      snap.activeTrick = 'kickflip';
+
+      hud.update(snap, createHudOptions(false), 0.016, metrics);
+
+      const rankBadge = root.findByRole('style-rank-badge')!;
+      expect(rankBadge.classList.contains('fs-hidden')).toBe(false);
+      expect(rankBadge.dataset.rank).toBe('S');
+      expect(rankBadge.children[0]?.textContent).toBe('S ×6');
+      expect(rankBadge.children[1]?.children[0]?.style.transform).toBe('scaleX(0.8)');
+
+      const modalityPill = root.findByRole('modality-pill')!;
+      expect(modalityPill.children[0]?.textContent).toBe('SKATE');
+      expect(modalityPill.classList.contains('fs-mini-pill--skate')).toBe(true);
+
+      const ollie = root.findByRole('ollie-charge')!;
+      expect(ollie.classList.contains('fs-hidden')).toBe(false);
+      expect(ollie.children[1]?.children[0]?.style.transform).toBe('scaleX(0.55)');
+
+      const grind = root.findByRole('grind-badge')!;
+      expect(grind.classList.contains('fs-hidden')).toBe(false);
+      expect(grind.textContent).toBe('GRIND');
+
+      const trick = root.findByRole('trick-badge')!;
+      expect(trick.classList.contains('fs-hidden')).toBe(false);
+      expect(trick.textContent).toBe('KICKFLIP');
+
+      // Clearing skate state hides contextual elements cleanly.
+      snap.ollieChargeRatio = 0;
+      snap.isGrinding = false;
+      snap.activeTrick = null;
+      hud.update(snap, createHudOptions(true), 0.016, metrics);
+
+      expect(ollie.classList.contains('fs-hidden')).toBe(true);
+      expect(grind.classList.contains('fs-hidden')).toBe(true);
+      expect(trick.classList.contains('fs-hidden')).toBe(true);
+    });
+  });
+
+  it('shows and fades ON BEAT +25%, CRASH!/PERFEITO! transition banner and RASPÃO! near-miss stamp', () => {
+    withFakeDocument(() => {
+      const hud = new GameHud({
+        onStartRun: noop,
+        onTogglePause: noop,
+        onResume: noop,
+        onRestart: noop,
+        onReturnToTitle: noop,
+        onOpenTitleSettings: noop,
+        onCloseTitleSettings: noop,
+        onSelectQuality: noop,
+        onToggleSteppedAnim: noop,
+        onToggleMute: noop,
+        onToggleBenchmark: noop,
+      });
+
+      const root = hud.root as unknown as FakeElement;
+      const metrics = createInitialPerfMetricsSnapshot('high');
+      const snap = createInitialRunnerSnapshot(0, true);
+
+      hud.showOnBeatPopup(3, 0.5);
+      hud.showTransitionBanner('CRASH!', { durationSec: 1.0 });
+      hud.showTransitionPerfect(0.6);
+      hud.showEventBadge('near_miss', 'RASPÃO!', 0.4);
+
+      const onBeat = root.findByRole('on-beat-popup')!;
+      const transition = root.findByRole('transition-banner')!;
+      const eventStamp = root.findByRole('event-stamp')!;
+
+      expect(onBeat.classList.contains('fs-hidden')).toBe(false);
+      expect(onBeat.textContent).toBe('ON BEAT +25% ×3');
+      expect(transition.classList.contains('fs-hidden')).toBe(false);
+      expect(transition.children[0]?.textContent).toBe('CRASH!');
+      expect(transition.children[1]?.classList.contains('fs-hidden')).toBe(false);
+      expect(eventStamp.classList.contains('fs-hidden')).toBe(false);
+      expect(eventStamp.textContent).toBe('RASPÃO!');
+
+      // Advance time past near-miss (0.4s) & ON BEAT (0.5s), before transition ends (1.0s).
+      hud.update(snap, createHudOptions(), 0.55, metrics);
+      expect(eventStamp.classList.contains('fs-hidden')).toBe(true);
+      expect(onBeat.classList.contains('fs-hidden')).toBe(true);
+      expect(transition.classList.contains('fs-hidden')).toBe(false);
+
+      // Advance past transition & PERFEITO! durations.
+      hud.update(snap, createHudOptions(), 0.6, metrics);
+      expect(transition.classList.contains('fs-hidden')).toBe(true);
+      expect(transition.children[1]?.classList.contains('fs-hidden')).toBe(true);
+    });
+  });
+
+  it('applies compact subtitle modifier for zone banners and expires cleanly on accelerated dtSec', () => {
+    withFakeDocument(() => {
+      const hud = new GameHud({
+        onStartRun: noop,
+        onTogglePause: noop,
+        onResume: noop,
+        onRestart: noop,
+        onReturnToTitle: noop,
+        onOpenTitleSettings: noop,
+        onCloseTitleSettings: noop,
+        onSelectQuality: noop,
+        onToggleSteppedAnim: noop,
+        onToggleMute: noop,
+        onToggleBenchmark: noop,
+      });
+
+      const root = hud.root as unknown as FakeElement;
+      const metrics = createInitialPerfMetricsSnapshot('high');
+      const snap = createInitialRunnerSnapshot(0, true);
+      const transition = root.findByRole('transition-banner')!;
+      const word = transition.children[0]!;
+
+      hud.showTransitionBanner('ORLA · SKATE', { durationSec: 1.9 });
+      expect(transition.classList.contains('fs-hidden')).toBe(false);
+      expect(word.textContent).toBe('ORLA · SKATE');
+      expect(word.classList.contains('fs-transition-word--subtitle')).toBe(true);
+      expect(word.classList.contains('fs-transition-word--drop')).toBe(false);
+
+      // Accelerated stepSimulation(120) -> 2.0s clears banner immediately.
+      hud.update(snap, createHudOptions(), 120 * FIXED_TIMESTEP_SEC, metrics);
+      expect(transition.classList.contains('fs-hidden')).toBe(true);
+
+      // Raw onomatopoeia keeps full stamp style without subtitle modifier.
+      hud.showTransitionBanner('DROP!', { durationSec: 1.5 });
+      expect(word.classList.contains('fs-transition-word--drop')).toBe(true);
+      expect(word.classList.contains('fs-transition-word--subtitle')).toBe(false);
+    });
   });
 });

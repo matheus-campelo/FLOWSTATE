@@ -10,3 +10,7 @@ export {
   type SynthOscillatorNode,
   type SynthStereoPannerNode,
 } from './sfx-synth';
+export {
+  RhythmEngine,
+  type RhythmEngineOptions,
+} from './rhythm-engine';

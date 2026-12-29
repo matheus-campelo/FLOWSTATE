@@ -16,6 +16,7 @@ import {
   type ChunkDescriptor,
   type DifficultyBand,
   type LaneMask,
+  type ModalityId,
   type MovementProfile,
 } from '../core/contracts';
 import {
@@ -51,6 +52,14 @@ export interface ChunkStreamerConfig {
   readonly recycleBehindMeters?: number;
   /** Duração mínima do intervalo seguro de respiro pós-portal em segundos (s). */
   readonly breatherDurationSec?: number;
+}
+
+/** Conjunto de chunks registrado para uma modalidade adicional (ex.: skate no M1). */
+export interface ModalityChunkSet {
+  readonly chunks: readonly ChunkDescriptor[];
+  readonly breatherChunk: ChunkDescriptor;
+  readonly portalChunk: ChunkDescriptor;
+  readonly profile?: MovementProfile;
 }
 
 /** PRNG determinístico Mulberry32 retornando `[0, 1)`. */
@@ -146,10 +155,15 @@ function isChunkPlayableAtSpeed(
 }
 
 export class ChunkStreamer {
-  private readonly profile: MovementProfile;
-  private readonly library: readonly ChunkDescriptor[];
-  private readonly portalChunk: ChunkDescriptor;
-  private readonly breatherChunk: ChunkDescriptor;
+  private readonly initialModality: ModalityId;
+  private readonly modalitySets: Partial<Record<ModalityId, ModalityChunkSet>> = {};
+
+  private profile: MovementProfile;
+  private library: readonly ChunkDescriptor[];
+  private portalChunk: ChunkDescriptor;
+  private breatherChunk: ChunkDescriptor;
+  private activeModality: ModalityId;
+
   private readonly maxActiveSlots: number;
   private readonly lookAheadMeters: number;
   private readonly recycleBehindMeters: number;
@@ -157,8 +171,8 @@ export class ChunkStreamer {
 
   private readonly rng: Mulberry32;
   private readonly slots: ActiveChunkSlot[] = [];
-  private readonly candidateIndices: Int32Array;
-  private readonly fallbackIndices: Int32Array;
+  private candidateIndices: Int32Array;
+  private fallbackIndices: Int32Array;
   private readonly scratchMetrics: MutableSolvabilityMetrics = {
     airTimeSec: 0,
     maxJumpHeightMeters: 0,
@@ -173,11 +187,24 @@ export class ChunkStreamer {
   private portalPending = false;
   private breathersRemaining = 0;
 
+  private pendingTransitionChunk: ChunkDescriptor | null = null;
+  private pendingTransitionToModality: ModalityId | null = null;
+  private pendingTransitionSpeedMps = 0;
+
   constructor(config: ChunkStreamerConfig) {
+    this.initialModality = config.profile.modality;
+    this.activeModality = this.initialModality;
     this.profile = config.profile;
     this.library = config.chunks;
     this.portalChunk = config.portalChunk;
     this.breatherChunk = config.breatherChunk;
+    this.modalitySets[this.initialModality] = {
+      chunks: config.chunks,
+      breatherChunk: config.breatherChunk,
+      portalChunk: config.portalChunk,
+      profile: config.profile,
+    };
+
     this.maxActiveSlots = config.maxActiveSlots ?? DEFAULT_MAX_ACTIVE_SLOTS;
     this.lookAheadMeters = config.lookAheadMeters ?? DEFAULT_LOOK_AHEAD_METERS;
     this.recycleBehindMeters = config.recycleBehindMeters ?? DEFAULT_RECYCLE_BEHIND_METERS;
@@ -203,13 +230,151 @@ export class ChunkStreamer {
     this.reset(config.seed);
   }
 
+  /**
+   * Registra biblioteca, breather e portal para uma modalidade (ex.: `skate` no M1).
+   * Não aloca durante o loop de jogo — deve ser chamado na configuração inicial.
+   */
+  registerModalityChunks(modality: ModalityId, set: ModalityChunkSet): void {
+    this.modalitySets[modality] = set;
+    if (set.chunks.length > this.candidateIndices.length) {
+      this.candidateIndices = new Int32Array(set.chunks.length);
+      this.fallbackIndices = new Int32Array(set.chunks.length);
+    }
+    if (modality === this.activeModality) {
+      this.applyModalitySet(modality, set);
+    }
+  }
+
+  /** Troca imediatamente o conjunto ativo de chunks para uma modalidade registrada. */
+  setActiveModality(modality: ModalityId): boolean {
+    const set = this.modalitySets[modality];
+    if (set === undefined) {
+      return false;
+    }
+    this.applyModalitySet(modality, set);
+    return true;
+  }
+
+  /**
+   * Enfileira um chunk coreografado de transição e agenda a troca automática de
+   * modalidade + chunks de respiro seguros do destino logo após o chunk.
+   */
+  queueTransitionChunk(
+    chunk: ChunkDescriptor,
+    toModality?: ModalityId,
+    projectedSpeedMps = this.profile.baseSpeedMps,
+  ): void {
+    this.pendingTransitionChunk = chunk;
+    this.pendingTransitionToModality =
+      toModality ?? chunk.transitionToModality ?? null;
+    this.pendingTransitionSpeedMps =
+      projectedSpeedMps > 1 ? projectedSpeedMps : this.profile.baseSpeedMps;
+  }
+
+  /**
+   * Substitui imediatamente os chunks futuros ainda não alcançados (`zStart > currentZ`)
+   * pelo `transitionChunk` logo após o chunk atualmente sob o jogador, opcionalmente
+   * seguido de `breatherChunk`, e já preenche o horizonte com chunks de `toModality`.
+   * Zero alocação por chamada.
+   */
+  replaceUpcomingWithTransition(
+    currentZ: number,
+    transitionChunk: ChunkDescriptor,
+    toModality: ModalityId,
+    breatherChunk?: ChunkDescriptor,
+  ): void {
+    this.pendingTransitionChunk = null;
+    this.pendingTransitionToModality = null;
+    this.pendingTransitionSpeedMps = 0;
+    this.portalPending = false;
+    this.breathersRemaining = 0;
+
+    let currentSlot: ActiveChunkSlot | undefined;
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i];
+      if (slot === undefined || !slot.active) {
+        continue;
+      }
+      if (slot.zStartMeters <= currentZ && currentZ < slot.zEndMeters) {
+        currentSlot = slot;
+      } else {
+        slot.active = false;
+      }
+    }
+
+    if (currentSlot !== undefined) {
+      this.tailZ = currentSlot.zEndMeters;
+      this.lastChunk = currentSlot.descriptor;
+      this.lastDifficultyBand = currentSlot.descriptor.difficultyBand;
+    } else {
+      this.tailZ = currentZ;
+      this.lastChunk = transitionChunk;
+      this.lastDifficultyBand = transitionChunk.difficultyBand;
+    }
+
+    const targetSet = this.modalitySets[toModality];
+    if (targetSet !== undefined) {
+      this.applyModalitySet(toModality, targetSet);
+    } else {
+      this.activeModality = toModality;
+    }
+
+    if (
+      currentSlot !== undefined &&
+      !hasCommonLane(currentSlot.descriptor.exitLaneMask, transitionChunk.entryLaneMask)
+    ) {
+      this.enqueueDescriptor(breatherChunk ?? this.breatherChunk);
+    }
+
+    this.enqueueDescriptor(transitionChunk);
+    if (breatherChunk !== undefined) {
+      this.enqueueDescriptor(breatherChunk);
+    }
+
+    this.fillAhead(currentZ, this.profile.baseSpeedMps, this.lastDifficultyBand);
+  }
+
+  /** Retorna a modalidade atualmente ativa no streamer. */
+  getActiveModality(): ModalityId {
+    return this.activeModality;
+  }
+
+  /** Indica se há um chunk de transição aguardando inserção no próximo slot. */
+  hasPendingTransition(): boolean {
+    return this.pendingTransitionChunk !== null;
+  }
+
+  /** Retorna o ID do chunk de transição pendente, ou `null` se nenhum. */
+  getPendingTransitionChunkId(): string | null {
+    return this.pendingTransitionChunk !== null
+      ? this.pendingTransitionChunk.id
+      : null;
+  }
+
+  private applyModalitySet(modality: ModalityId, set: ModalityChunkSet): void {
+    this.activeModality = modality;
+    this.library = set.chunks;
+    this.breatherChunk = set.breatherChunk;
+    this.portalChunk = set.portalChunk;
+    if (set.profile !== undefined) {
+      this.profile = set.profile;
+    }
+  }
+
   /** Reinicia o streamer deterministicamente para uma nova corrida. */
   reset(seed: number): void {
     this.rng.reset(seed);
+    const initialSet = this.modalitySets[this.initialModality];
+    if (initialSet !== undefined) {
+      this.applyModalitySet(this.initialModality, initialSet);
+    }
     this.nextInstanceId = 1;
     this.tailZ = 0;
     this.portalPending = false;
     this.breathersRemaining = 0;
+    this.pendingTransitionChunk = null;
+    this.pendingTransitionToModality = null;
+    this.pendingTransitionSpeedMps = 0;
     this.lastChunk = this.breatherChunk;
     this.lastDifficultyBand = 0;
 
@@ -361,6 +526,38 @@ export class ChunkStreamer {
     projectedSpeedMps: number,
     targetDifficultyBand: DifficultyBand,
   ): ChunkDescriptor {
+    if (this.pendingTransitionChunk !== null) {
+      const transitionChunk = this.pendingTransitionChunk;
+      if (!hasCommonLane(this.lastChunk.exitLaneMask, transitionChunk.entryLaneMask)) {
+        return this.breatherChunk;
+      }
+      const toModality = this.pendingTransitionToModality;
+      const transitionSpeed =
+        this.pendingTransitionSpeedMps > 1
+          ? this.pendingTransitionSpeedMps
+          : projectedSpeedMps > 1
+            ? projectedSpeedMps
+            : this.profile.baseSpeedMps;
+      this.pendingTransitionChunk = null;
+      this.pendingTransitionToModality = null;
+      this.pendingTransitionSpeedMps = 0;
+
+      if (toModality !== null) {
+        const targetSet = this.modalitySets[toModality];
+        if (targetSet !== undefined) {
+          this.applyModalitySet(toModality, targetSet);
+        }
+      }
+
+      const breatherLength = Math.max(1, this.breatherChunk.lengthMeters);
+      const minNeeded = Math.ceil(
+        (transitionSpeed * this.breatherDurationSec) / breatherLength,
+      );
+      this.breathersRemaining = Math.max(1, minNeeded);
+      this.portalPending = false;
+      return transitionChunk;
+    }
+
     if (this.portalPending) {
       this.portalPending = false;
       return this.portalChunk;
