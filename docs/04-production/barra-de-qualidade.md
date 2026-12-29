@@ -1,8 +1,8 @@
 # Barra de Qualidade e Calibração de Notas — FLOWSTATE
 
-Versão 1.0 — 29/12/2026. Documento-fonte de auditoria e calibração humana após o diagnóstico do Matheus comparando o M0 inicial (`63bc915`, **Nota 2/10**) e o Voo da Arara (`6c3e8d6`, **Nota 4/10**), e o incidente de inflação de nota no rascunho de M1 (`"7,6/10"` construído sobre a base Nota 2).
+Versão 1.1 — 29/12/2026. Documento-fonte de auditoria e calibração humana após o diagnóstico do Matheus comparando o M0 inicial (`63bc915`, **Nota 2/10**) e o Voo da Arara (`6c3e8d6`, **Nota 4/10**), o incidente de inflação de nota no rascunho de M1 (`"7,6/10"` construído sobre a base Nota 2) e o feedback direto sobre direção de gameplay e produto: *"também está muito subway surfers, precisa de identidade, dinamicismo, manobras, etc"*.
 
-> **Regra de ouro:** CI verde, zero erros de console e baixo número de draw calls são **pré-requisitos técnicos (0 pontos extras)** — nunca compram nota de diversão, direção de arte, densidade de mundo ou justiça de hitbox.
+> **Regra de ouro:** CI verde, zero erros de console e baixo número de draw calls são **pré-requisitos técnicos (0 pontos extras)** — nunca compram nota de diversão, identidade, dinamicismo, manobras, densidade de mundo ou justiça de hitbox.
 
 ---
 
@@ -78,33 +78,68 @@ O rascunho de M1 chegou a receber **`7,6/10`** em revisão independente interna,
 
 ---
 
-## 3. Régua Calibrada 0–10 (Ancorada nos Julgamentos do Matheus)
+## 3. Diagnóstico da "Síndrome de Subway Surfers" — Por Que Falta Identidade, Dinamismo e Manobras
+
+> **Feedback direto do Matheus (29/12/2026):** *"também está muito subway surfers, precisa de identidade, dinamicismo, manobras, etc"*.
+
+Mesmo depois de corrigir hitboxes e encher o cenário de props, um runner que se limita a desviar lateralmente de obstáculos em corredor reto continuará genérico e esquecível. O Voo da Arara (`6c3e8d6`) herda quatro sintomas estruturais da **"Síndrome de Subway Surfers"** que precisam ser quebrados ainda no M0:
+
+### 3.1 Desviar vs. Interagir (Corredor Passivo vs. Playground Cinético)
+- **Sintoma atual:** o jogador passa ~80% da corrida desviando de obstáculos passivos (`hurdle`, `tank`, `pipe`) sobre um corredor de laje reta, tratando o cenário apenas como parede de bloqueio.
+- **Alvo FLOWSTATE:** a arquitetura da cidade precisa operar como **playground cinético** — **toldos elásticos** que quicam e lançam para rotas superiores, **barras/corrimões** de deslize, **cabos/tirolesas**, **paredes encadeáveis** e **telhados em degraus com queda vertical real**. O jogador não apenas desvia do bairro: ele **usa** o bairro para ganhar altura, embalo e estilo.
+
+### 3.2 Falta de Vocabulário de Manobras Expressivas (Skill Ceiling)
+- **Sintoma atual:** hoje existem apenas *jump* e *slide* genéricos, um `vault` 100% automático e passivo (`s = 21`) e **1** wall-run fixo (`s = 64`), sem janela de habilidade, variação aérea nem recompensa por sequência.
+- **Padrão mínimo de manobras ativas e encadeáveis para o M0 sair da zona Subway Surfers:**
+  1. **Speed Vault / Kong com timing:** recompensa ativa de velocidade e Flow ao executar no tempo certo sobre obstáculos baixos/claraboias, substituindo o vault automático passivo.
+  2. **Wall-run encadeável + Wall-kick diagonal:** múltiplas paredes encadeáveis com **marca visual explícita da janela ótima** de salto e impulsão diagonal controlada (eliminando o portão cego de 1 frame).
+  3. **Superfícies interativas de bairro:** toldo elástico/bounce, corrimão/barra de deslize e salto entre níveis de telhado com queda vertical real.
+  4. **Manobras aéreas + Pouso Roll / Dive-to-Slide Boost:** controle e expressão no ar (manobras/giros no ápice do salto) combinados com pouso rolado (*roll*) ou *dive-to-slide* com **recompensa real de velocidade e multiplicador de Flow** ao encadear manobras limpas sem quebrar ritmo.
+
+### 3.3 Falta de Dinamismo de Câmera, Verticalidade e Mundo
+- **Sintoma atual:** câmera rígida centrada atrás das costas num corredor quase plano (`SLOPE` constante), sem sensação de queda, inclinação ou cidade reagindo ao atleta.
+- **Exigências de dinamismo:**
+  - **Verticalidade real:** variação contínua de altitude (subida, salto de vão e mergulho entre telhados, viela e ponte — nunca uma prancha linear monótona).
+  - **Câmera cinematográfica sem sacrificar leitura:** *banking* (inclinação lateral) em curvas, câmera que **abre e enquadra o vazio** no wall-run e no ápice de saltos grandes vendendo vertigem sem tirar controle do jogador, além de FOV dinâmico expressivo.
+  - **Sensação cinética de impacto:** *hit-stop* curto (`40–50 ms`) em manobras perfeitas, *speed lines* progressivas com Flow e **rastros de energia/tinta** acompanhando manobras, impulsos e pousos.
+  - **Eventos dinâmicos da cidade:** trem passando em movimento, toldos deformando/reagindo elasticamente ao quique, revoada de pássaros/araras ao se aproximar e andaimes/placas dinâmicas reagindo à passagem do corredor.
+
+### 3.4 Falta de Identidade Inconfundível de FLOWSTATE
+- **Teste dos 2 segundos sem logo:** qualquer captura ou clip curto precisa gritar **FLOWSTATE** — nunca *"Subway Surfers no Rio"* — em 2 segundos, sem logo e sem som.
+- **Arte de rua viva como linguagem de gameplay:** estêncil, murais cinéticos e grafites funcionais sinalizando superfícies jogáveis (paredes coríveis, janelas de wall-kick, toldos de bounce, linhas de fluxo) + **rastros de tinta/energia** que acendem conforme o Flow sobe.
+- **Poses acrobáticas estilizadas de parkour real:** silhueta expressiva com poses marcantes de impulso, kong, wall-kick, giro aéreo e aterrissagem — substituindo a corrida genérica de esteira.
+- **Pulsação rítmica diegética:** elementos da própria cidade (luminosos, murais, sinalização) e os fones over-ear do atleta pulsam com a batida, fundindo ritmo, estilo urbano e movimento numa assinatura única.
+
+---
+
+## 4. Régua Calibrada 0–10 (Ancorada nos Julgamentos do Matheus)
 
 | Nota | Faixa / Âncora Real | Critério Obrigatório |
 |---|---|---|
 | **0–1** | Quebrado / Injogável | Não compila, crasha, câmera quebrada, morte inevitável ou entrada travada. |
 | **2** | **ÂNCORA REAL: M0 Inicial (`63bc915`) e M1 sobre `WorldRenderer`** | Protótipo funcional em corredor greybox/caixas lisas sem arquitetura real, controle rígido, mundo vazio sem curiosidade. **Teto absoluto para qualquer entrega nessa base: `3,0`, mesmo com 100% CI verde e `50 DC`.** |
 | **3** | Greybox avançado / Esboço com 1 mecânica boa | Mecânica funciona, mas mundo permanece abstrato/vazio, hitboxes cruas ou visual distante da direção de arte. |
-| **4** | **ÂNCORA REAL: Voo da Arara (`6c3e8d6`)** | Identidade visual real + PBR/sombras + silhueta atlética + bifurcação vertical + abertura segura, **mas** gameplay ainda raso (poucas ações/combos, rampas auto-jump), lajes vazias/props esquemáticos, hitboxes desfavoráveis e pouca rejogabilidade após 1 volta. **Teto absoluto neste patamar: `4,5`.** |
-| **5** | Protótipo sólido, ainda não viciante | Hitboxes justas (*player-favorable*), controles responsivos sem falhas de 1 frame e densidade básica presente, mas ainda falta ritmo, encadeamento e sensação de descoberta. |
-| **6** | **Jogável Divertido (mínimo para testar hipótese)** | Loop já gera vontade de "só mais uma": risco-recompensa ativo e encadeável, hitboxes generosas e alinhadas ao visual, mapa denso com linhas de visão/curiosidade e variedade real entre voltas, performance validada sem travamentos. |
-| **7** | Quase pronto para playtest externo | Gameplay viciante + arte muito próxima do conceito (`env_voo-da-arara.png`) + áudio/juice coerentes + orçamento medido em GPU real, restando apenas polimento P2. |
-| **8** | **GATE DE MARCO (Pronto para playtest externo / aprovação Matheus)** | `0 P0`, `0 P1`, e **nota ≥ 8 em TODAS as 4 dimensões** (Gameplay/Diversão, Densidade/Curiosidade/Arte, Hitboxes/Controles, Performance Real 60 FPS em hardware médio). |
-| **9–10** | Barra Comercial / Soft Launch | Retenção provada (`D1 ≥ 38%`, `D7 ≥ 12%`), identidade memorável em 3 s de vídeo sem som, acabamento de loja, zero defeitos perceptíveis. |
+| **4** | **ÂNCORA REAL: Voo da Arara (`6c3e8d6`)** | Identidade visual real + PBR/sombras + silhueta atlética + bifurcação vertical + abertura segura, **mas** preso na Síndrome de Subway Surfers (gameplay raso, rampas auto-jump, poucas manobras), lajes vazias/props esquemáticos, hitboxes desfavoráveis e pouca rejogabilidade após 1 volta. **Teto absoluto neste patamar: `4,5`.** |
+| **5** | **TETO "SÍNDROME DE SUBWAY SURFERS" (`≤ 5,0`)** | Hitboxes justas (*player-favorable*), controles responsivos, arte bonita e até 60 FPS, **mas** loop ainda baseado majoritariamente em desviar de obstáculos estáticos em corredor reto, com câmera rígida e sem encadeamento ativo de manobras, interação cinética com o cenário nem identidade FLOWSTATE. **Teto absoluto: `5,0`.** |
+| **6** | **Jogável Divertido e Cinético (mínimo para testar hipótese)** | Saiu da zona Subway Surfers: playground cinético com manobras ativas encadeáveis (vault com timing, wall-run/wall-kick, superfícies interativas, roll/dive boost), câmera dinâmica com verticalidade real, hitboxes generosas, mapa denso com identidade FLOWSTATE reconhecível e vontade real de "só mais uma". |
+| **7** | Quase pronto para playtest externo | Encadeamento de manobras viciante + dinamismo de câmera/eventos vivos da cidade + identidade FLOWSTATE inconfundível muito próxima do conceito (`env_voo-da-arara.png`) + orçamento medido em GPU real, restando apenas polimento P2. |
+| **8** | **GATE DE MARCO (Pronto para playtest externo / aprovação Matheus)** | `0 P0`, `0 P1`, e **nota ≥ 8 em TODAS as 4 dimensões** (Gameplay/Dinamismo/Manobras, Identidade/Densidade/Curiosidade/Arte, Hitboxes/Controles, Performance Real 60 FPS em hardware médio). |
+| **9–10** | Barra Comercial / Soft Launch | Retenção provada (`D1 ≥ 38%`, `D7 ≥ 12%`), identidade memorável em 2–3 s de vídeo sem logo e sem som, acabamento de loja, zero defeitos perceptíveis. |
 
 ---
 
-## 4. Regras Anti-Inflação (Hard Rules para Todo PR e Revisor)
+## 5. Regras Anti-Inflação (Hard Rules para Todo PR e Revisor)
 
-1. **Hard Caps por Âncora:**
-   - Corredor greybox / prédios-caixa sem arquitetura ou vida = **teto máximo `3,0`** (proibido atribuir `> 3,0` independentemente de CI verde, testes ou draw calls).
-   - Patamar Voo da Arara `6c3e8d6` (piso estéril, auto-jump nas rampas, hitboxes infladas `+27 cm`, 1 volta fixa) = **teto máximo `4,5`**.
+1. **Hard Caps por Âncora e Identidade:**
+   - **Corredor greybox / prédios-caixa sem arquitetura ou vida:** **teto máximo `3,0`** (proibido atribuir `> 3,0` independentemente de CI verde, testes ou draw calls).
+   - **Patamar Voo da Arara `6c3e8d6`** (piso estéril, auto-jump nas rampas, hitboxes infladas `+27 cm`, 1 volta fixa): **teto máximo `4,5`**.
+   - **Hard Cap "Síndrome de Subway Surfers" (`≤ 5,0`):** qualquer entrega cujo loop central ainda seja majoritariamente desviar de obstáculos estáticos em corredor reto, com câmera rígida e sem encadeamento ativo de manobras / interação cinética com o cenário, **tem teto máximo `5,0`**, mesmo com arte bonita, hitboxes corretas e 60 FPS.
 2. **Fórmula do Gargalo (4 Subnotas Independentes):**
    Todo revisor independente deve emitir 4 subnotas separadas:
-   - **(1) Gameplay & Diversão**
-   - **(2) Densidade de Mapa, Curiosidade & Direção de Arte**
-   - **(3) Hitboxes, Colisão & Controles**
-   - **(4) Engenharia & Performance Mobile**
+   - **(1) Gameplay, Dinamismo & Manobras** — agência real, vocabulário de manobras ativas encadeáveis (*skill ceiling*), interação cinética com o cenário, câmera dinâmica/verticalidade e eventos vivos de mundo.
+   - **(2) Identidade, Densidade de Mapa, Curiosidade & Arte** — teste dos 2 segundos sem logo (grita FLOWSTATE, não "Subway Surfers no Rio"), arte de rua como linguagem de gameplay, poses acrobáticas estilizadas, pulsação rítmica diegética, densidade de pista sem trechos estéreis e aderência à arte conceitual.
+   - **(3) Hitboxes, Colisão & Controles** — *player-favorable hitboxes* alinhadas à malha visual, zero portões de 1 frame, controle fluido sem engolir gestos nem disparar ações acidentais.
+   - **(4) Engenharia & Performance Mobile** — zero alocação nos caminhos quentes, orçamento de draw calls/tris/bundle e FPS p95 real em GPU de aparelho médio.
    
    A nota final **nunca** é média aritmética; aplica-se o teto pelo gargalo:
    $$\text{Nota Final} \le \min(s_1, s_2, s_3, s_4) + 1{,}0$$
@@ -113,37 +148,56 @@ O rascunho de M1 chegou a receber **`7,6/10`** em revisão independente interna,
    Nunca construir um marco novo sobre base já superada (ex.: proibido desenvolver M1 sobre `GameApp`/`WorldRenderer` Nota 2 quando `AraraScene`/`AraraRace` Nota 4 já é a base ativa). Primeiro elevar e unificar a base ativa acima do gate do marco atual; só então iniciar o próximo.
 4. **Checklist Obrigatório antes de qualquer nota `≥ 6` (e `≥ 7`):**
    - **Hitboxes (*player-favorable*):** tabela explícita comparando dimensões da malha visual vs colisor de cada obstáculo; núcleo letal **menor ou igual** à malha visual; margem vertical real em saltos e slides; zero portões de 1 frame (`before < X && s >= X`) para entrada em wall-run/grind.
-   - **Agência do jogador:** proibido entregar bônus máximo automaticamente (como auto-jump em rampa) ou punir ação manual correta.
+   - **Agência & Manobras Ativas Encadeáveis (anti-Subway Surfers):** proibido entregar bônus máximo automaticamente (como auto-jump em rampa) ou punir ação manual correta; o jogador precisa interagir cineticamente com a cidade (vault com timing, wall-run/wall-kick com janela visual, superfícies interativas como toldo/corrimão e manobras aéreas + roll/dive boost) com ganho real de velocidade e Flow por encadeamento.
+   - **Dinamismo & Identidade FLOWSTATE:** variação real de verticalidade (subida/queda entre níveis), câmera reativa (*banking*, abertura no wall-run/salto sem perder leitura), *hit-stop* + *speed lines* + rastros de tinta/energia, eventos dinâmicos da cidade e aprovação explícita no **teste dos 2 s sem logo** (arte de rua guiando gameplay, poses acrobáticas estilizadas e pulsação diegética).
    - **Densidade & Curiosidade:** nenhum trecho `> 25 m` de laje estéril; mínimo 3 planos de profundidade visíveis com marco visual à frente e narrativa ambiental viva; comparação direta lado a lado com a arte conceitual (`env_voo-da-arara.png`, `env_parede-da-arara.png`, `env_reencontro.png`) na revisão.
    - **Prova real em dispositivo:** nota **`≥ 7`** exige medição real de FPS p95 em GPU de aparelho médio (Galaxy A54 / iPhone 12) — nunca extrapolar resultado de SwiftShader.
 
 ---
 
-## 5. Backlog Priorizado — Voo da Arara (`4 → 6 → 8`) para Fechar o Gate M0
+## 6. Backlog Priorizado — Voo da Arara (`4 → 6 → 8`) para Fechar o Gate M0
 
-Nenhum trabalho de M1 avança antes de executar este plano e cruzar o Gate M0 na base unificada do Voo da Arara:
+Nenhum trabalho de M1 avança antes de executar este plano e cruzar o Gate M0 na base unificada do Voo da Arara. O salto é dividido explicitamente em **`4 → 6`** (quebrar a Síndrome de Subway Surfers e entregar um playground cinético justo e divertido) e **`6 → 8`** (atingir profundidade de manobras, mundo vivo dinâmico, identidade plena e prova real em aparelho).
 
-### Etapa A — `4 → 5,5` (Justiça de Hitbox, Agência e Acabamento de Base)
+### Salto `4 → 6` — Quebrar a "Síndrome de Subway Surfers" (Base Justa + Manobras Ativas + Dinamismo + Identidade Inicial)
+
+#### Pilar 1 — Justiça de Hitbox, Agência & Acabamento de Base
 1. **Corrigir as 7 falhas de hitbox/colisão** (`arara-race.ts`, `arara-course.ts`, `arara-roofs.ts`):
    - Recuar núcleo letal para dentro da malha visual (*inset* *player-favorable*) e colocar soft-stumble na casca visual externa.
    - Unificar colisão e stumble do `tank` em geometria circular real respeitando `depth` e placa frontal.
    - Dar margem vertical real no topo do `hurdle` (com vault/stumble no raspão de pé, não morte em `0,5 cm`).
-   - Trocar entrada do wall-run de portão de 1 frame (`s = 64`) por zona contínua tolerante em `s` e `x`, marcar visualmente a zona de saída no mural e remover o impulso fixo que arremessa fora da ponte.
-   - Alinhar gatilho e arco do `vault` à frente visual da claraboia (`dz`), respeitar `this.floor`, premiar timing manual e permitir cancelamento.
+   - Trocar entrada do wall-run de portão de 1 frame (`s = 64`) por zona contínua tolerante em `s` e `x`, marcar visualmente a zona ótima de saída no mural e remover o impulso fixo que arremessa fora da ponte.
+   - Alinhar gatilho e arco do `vault` à frente visual da claraboia (`dz`), respeitar `this.floor` e permitir cancelamento.
    - Diferenciar visual e funcionalmente `pipe` e `awning`, alinhar profundidade da colisão ao visual e tratar postes sólidos / topo da viga de forma coerente.
    - Eliminar sobreposição `±0,12 m` entre pisos adjacentes e substituir trava seca `vx = 0` por deslizamento lateral suave.
-2. **Devolver agência nas rampas (`s = 178.7`, `s = 280.8`):** remover auto-jump com bônus grátis; premiar pulo manual no timing certo com boost real de Flow.
-3. **Corrigir controle composto (`arara-input.ts`):** eliminar o reset cego de `105 ms` que engole swipes diagonais e calibrar zona morta vertical para evitar disparos acidentais.
-4. **Corrigir os 2 defeitos de junção do atleta (`arara-athlete.ts`):** articulação natural da fita esquerda da mochila (`tails`) e fechamento da fresta entre jaqueta e calça nas costas (com close-up antes/depois).
+2. **Devolver agência nas rampas (`s = 178.7`, `s = 280.8`) e no controle (`arara-input.ts`):** remover auto-jump com bônus grátis (premiar pulo manual no timing certo com boost real de Flow) e eliminar o reset cego de `105 ms` que engole swipes diagonais, calibrando zona morta vertical.
+3. **Corrigir os 2 defeitos de junção do atleta (`arara-athlete.ts`):** articulação natural da fita esquerda da mochila (`tails`) e fechamento da fresta entre jaqueta e calça nas costas (com close-up antes/depois).
 
-### Etapa B — `5,5 → 7,0` (Diversão Contínua, Densidade e Curiosidade)
-5. **Loop de risco-recompensa contínuo:** encadeamento de ações (combo/multiplicador de Flow), near-miss recompensado, coletáveis-guia induzindo linhas arriscadas e ritmo/pulso de áudio.
-6. **Juice de velocidade e impacto:** FOV dinâmico mais expressivo, speed-lines, poeira nos pés/parede, hit-stop curto em ações perfeitas e kick de câmera na ultrapassagem.
-7. **Abismo central real na bifurcação:** separar `market` e `ramp`/`mural` abrindo o vão para a encosta/trem lá embaixo (alinhado a `env_voo-da-arara.png` e `env_parede-da-arara.png`).
-8. **Densidade de piso e narrativa urbana viva (zero trecho `> 25 m` estéril):** marcas pintadas guiando curvas no concreto, condensadores/tubulações/caixotes de feira, redesenho do `awning` como barraca real, variedade de fachadas com ritmo assimétrico, paralaxe 3D real, animação ambiental (bondinho, varais, araras/pássaros, público distribuído) e novos marcos visuais além da torre d'água.
-9. **Rejogabilidade real pós-1ª volta:** variar trechos iniciais/intermediários (hoje fixos em `0–106 m`, `165–185 m`, `271–301 m`) e evoluir a rival para reagir/continuar além de `378 m`.
+#### Pilar 2 — Manobras Ativas & Encadeamento (Sair do Desvio Passivo)
+4. **Speed Vault / Kong com timing:** transformar o vault automático passivo em manobra ativa recompensada com impulso de velocidade e Flow ao confirmar no tempo certo.
+5. **Wall-run encadeável + Wall-kick diagonal:** permitir entrada contínua, janela visual clara no mural e salto diagonal encadeável para plataformas/paredes seguintes.
+6. **Primeiras superfícies interativas de bairro:** introduzir **toldo elástico/bounce** (redesenho do `awning` como barraca real que impulsiona para níveis altos) e **corrimão/barra de deslize** quebrando a predominância de desvio passivo.
+7. **Pouso Roll / Dive-to-Slide Boost + Combo de Flow:** premiar aterrissagem rolada e transição rápida para slide após quedas/saltos com ganho real de velocidade e multiplicador de Flow crescente ao encadear manobras limpas.
 
-### Etapa C — `7,0 → ≥ 8,0` (Prova Real em Dispositivo e Fechamento do Gate M0)
-10. **Benchmark real em aparelho médio (Galaxy A54 / iPhone 12):** provar `60 fps` estáveis (`p95 ≤ 16,7 ms`, sustentado `≤ 11 ms`), `draw calls ≤ 150`, abertura `≤ 5 s` e teste térmico de `15 min` — ou acionar o critério de escape da [ADR 0001](../03-architecture/adr/0001-engine-selection.md) se falhar após 2 iterações.
-11. **Unificar a base ativa:** aposentar a duplicação com o corredor 3-faixas legado (`WorldRenderer`) antes de iniciar o M1 sobre o motor do Voo da Arara.
-12. **Playtest humano do Gate M0:** 5 pessoas sem tutorial (`≥ 3` entendem em 5 s, acham a morte justa e pedem "de novo") + revisão independente `≥ 8,0` em todas as 4 dimensões + palavra final do Matheus.
+#### Pilar 3 — Dinamismo de Câmera & Verticalidade Inicial
+8. **Abismo central real e degraus de telhado:** separar `market` e `ramp`/`mural` abrindo o vão para a encosta/trem lá embaixo (alinhado a `env_voo-da-arara.png` e `env_parede-da-arara.png`) e introduzir saltos entre níveis de telhado com queda vertical real.
+9. **Câmera cinética + sensação de impacto:** *banking* em curvas, abertura de enquadramento revelando o vazio no wall-run e no ápice de saltos (sem tirar controle), FOV dinâmico expressivo, *hit-stop* curto (`40–50 ms`) em manobras perfeitas, *speed lines* e rastros de energia/tinta nas manobras.
+
+#### Pilar 4 — Identidade Cinética Própria (Teste dos 2 s sem Logo)
+10. **Arte de rua como linguagem de gameplay & poses acrobáticas:** marcas pintadas/estêncil no concreto e fachadas sinalizando curvas, zonas de bounce e janelas de wall-kick; poses acrobáticas estilizadas de parkour real (kong, wall-kick, giro, roll) no lugar da corrida rígida; pulsação rítmica diegética inicial nos fones over-ear e elementos de cena.
+
+---
+
+### Salto `6 → 8` — Skill Ceiling, Mundo Vivo Dinâmico, Rejogabilidade & Fechamento do Gate M0
+
+#### Pilar 5 — Profundidade de Manobras & Skill Ceiling
+11. **Encadeamento avançado + Manobras aéreas:** sequências completas de playground urbano (toldo bounce → manobra aérea controlada → wall-run → wall-kick diagonal → barra/cabo/tirolesa → pouso roll boost), somadas a **near-miss recompensado**, coletáveis-guia induzindo linhas arriscadas e Style Rank + pulso rítmico completo.
+
+#### Pilar 6 — Dinamismo de Mundo, Densidade Total & Rejogabilidade
+12. **Eventos dinâmicos da cidade & verticalidade contínua:** trem passando em tempo real, toldos reagindo elasticamente ao impacto, revoada de pássaros/araras, andaimes/placas dinâmicas, varais/bondinho animados e alternância marcante de altitude entre telhados, viela e ponte.
+13. **Zero trecho `> 25 m` estéril & variedade pós-1ª volta:** adensar lajes (condensadores, tubulações, caixotes de feira, sombras aéreas), fachadas com ritmo assimétrico e paralaxe 3D real, novos marcos visuais além da torre d'água, quebrar os trechos fixos (`0–106 m`, `165–185 m`, `271–301 m`) após a 1ª volta e evoluir a rival para reagir e continuar além de `378 m`.
+
+#### Pilar 7 — Identidade Plena & Fechamento Técnico/Humano do Gate M0
+14. **Identidade FLOWSTATE em plena potência:** murais cinéticos, rastros de tinta/energia que escalam visualmente com o nível de Flow e pulsação diegética da cidade sincronizada à batida, fechando a comparação lado a lado com `env_voo-da-arara.png`, `env_parede-da-arara.png` e `env_reencontro.png`.
+15. **Benchmark real em aparelho médio (Galaxy A54 / iPhone 12):** provar `60 fps` estáveis (`p95 ≤ 16,7 ms`, sustentado `≤ 11 ms`), `draw calls ≤ 150`, abertura `≤ 5 s` e teste térmico de `15 min` — ou acionar o critério de escape da [ADR 0001](../03-architecture/adr/0001-engine-selection.md) se falhar após 2 iterações.
+16. **Unificar a base ativa & Gate M0 humano:** aposentar a duplicação com o corredor 3-faixas legado (`WorldRenderer`) antes de iniciar o M1 sobre o motor do Voo da Arara; executar playtest humano com 5 pessoas sem tutorial (`≥ 3` entendem em 5 s, acham a morte justa e pedem "de novo") + revisão independente **`≥ 8,0` em todas as 4 dimensões** + palavra final do Matheus.
