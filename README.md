@@ -4,7 +4,7 @@
 
 **Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥38%, D7 ≥12%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
 
-**Estado: documentação (29/12/2026).** Nenhum código ainda — primeiro trava-se visão, rota e gates; o M0 prova o feel **no celular**. Engine **decidida: Three.js + Capacitor** (critério do Matheus: melhor resultado 100% desenvolvido por IA; relatório Gemini recomendava Unity — argumentos e critério de escape registrados na ADR): [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md).
+**Estado: Marco M0 em revisão de gate (29/12/2026).** Protótipo parkour jogável em Three.js + Capacitor pronto para avaliação humana (Gate M0 em aparelho físico Galaxy A54 / iPhone 12) com CI, preview HTTPS via GitHub Pages e build APK debug Android. Engine **decidida: Three.js + Capacitor** (critério do Matheus: melhor resultado 100% desenvolvido por IA; relatório Gemini recomendava Unity — argumentos e critério de escape registrados na ADR): [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md).
 
 ## Documentos principais
 - [Game Overview](docs/01-gdd/00-game-overview.md) — pitch, pilares, metas
@@ -32,13 +32,15 @@ flowstate/
 └── ROADMAP.md
 ```
 
-## Como rodar (quando existir)
-Pré-requisitos previstos: Node 20+, Capacitor CLI, Android Studio / Xcode.
+## Como rodar
+Pré-requisitos: Node.js 22+, Capacitor CLI (incluso em `devDependencies`), Android Studio / Xcode para builds nativos.
 ```bash
-npm install
-npm run dev        # Vite (navegador, iterar rápido)
-npm run build && npx cap sync
-npm test           # Vitest — desde o dia 1
+npm --prefix game install
+npm --prefix game run dev               # Vite (navegador, iterar rápido)
+npm --prefix game run test -- --run     # Vitest — suíte unitária
+npm --prefix game run test:solvability  # Simulador de solvabilidade (10.000 combinações)
+npm --prefix game run build             # Bundle web de produção (dist/)
+npm --prefix game run cap:sync:android  # Sincroniza bundle com o projeto Android (Capacitor)
 ```
 
 ## Regras da casa (herdadas do BROOMMATES)
