@@ -11,7 +11,7 @@
 - [Core Loop e Controles](docs/01-gdd/01-core-loop-and-controls.md) · [Modalidades](docs/01-gdd/02-modalities-spec.md) · [Biomas](docs/01-gdd/03-world-and-biomes.md) · [Economia/Live-Ops](docs/01-gdd/04-economy-and-liveops.md)
 - [Art Bible](docs/02-art-and-audio/art-bible.md) · [Áudio](docs/02-art-and-audio/audio-direction.md) · [Asset Budget](docs/02-art-and-audio/asset-budget.md)
 - [Tech Stack](docs/03-architecture/tech-stack.md) · [Arquitetura](docs/03-architecture/system-architecture.md) · [Performance Mobile](docs/03-architecture/mobile-performance.md) · [ADR 0001](docs/03-architecture/adr/0001-engine-selection.md)
-- [Roadmap](ROADMAP.md) · [Matriz de Escopo](docs/04-production/scope-matrix.md) · [Telemetria](docs/04-production/telemetry-plan.md) · [Mercado/ASO](docs/04-production/mercado-aso.md) · [Lições do BROOMMATES](docs/04-production/licoes-broommates.md)
+- [Roadmap](ROADMAP.md) · [Plano Swarm](docs/04-production/swarm-implementation-plan.md) · [Matriz de Escopo](docs/04-production/scope-matrix.md) · [Telemetria](docs/04-production/telemetry-plan.md) · [Mercado/ASO](docs/04-production/mercado-aso.md) · [Lições do BROOMMATES](docs/04-production/licoes-broommates.md)
 - [AGENTS.md](AGENTS.md) — regras para agentes de código
 
 ## Estrutura do repositório
