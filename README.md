@@ -1,6 +1,6 @@
 # FLOWSTATE (nome provisório)
 
-> **Infinite runner mobile** onde a corrida nunca para — e o esporte muda no meio dela: **parkour** pelos telhados, **skate** na ladeira, **surf** na arrebentação, **snowboard** na montanha, numa corrida infinita só, com biomas se alternando sem loading. **A transição é o diferencial.** Visual cartunesco estilo **Hi-Fi Rush** (cel shading, contorno, saturação alta).
+> **Infinite runner mobile** onde a corrida nunca para — e o esporte muda no meio dela: **parkour** pelos telhados, **skate** na ladeira, **surf** na arrebentação, **snowboard** na montanha, numa corrida infinita só, com biomas se alternando sem loading. **Hipótese de diferencial: criar uma linha contínua de manobras, com combo, Flow e momentum atravessando esportes e mudando as possibilidades da próxima trajetória.** Visual cartunesco estilo **Hi-Fi Rush** (cel shading, contorno, saturação alta).
 
 **Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥38%, D7 ≥12%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
 
@@ -21,7 +21,7 @@ O protótipo abre nos telhados do Rio. Em **Duelo**, tente passar a rival local 
 
 Na primeira bifurcação, vá à esquerda e deslize sob o toldo, ou siga as setas da direita e pule da parede quando aparecer o bico da arara. **Revanche** mantém a semente. A versão de três faixas continua em Ajustes ou em `?classic=1`.
 
-O teste humano e o desempenho no Galaxy A54 e no iPhone 12 seguem em aberto. A primeira etapa jogável é o parkour. A troca para skate fica no M1 e as outras modalidades no M2, conforme o [roadmap](ROADMAP.md).
+O teste humano e o desempenho no Galaxy A54 e no iPhone 12 seguem em aberto. A primeira etapa jogável é o parkour. O [roadmap](ROADMAP.md) prevê uma prova isolada de parkour → skate (M0b), após estabilidade dos controles e autorização explícita, sem descongelar o M1. A zona completa de skate continua no M1 e as outras modalidades no M2, condicionadas aos respectivos gates.
 
 ## Documentos principais
 - [Game Overview](docs/01-gdd/00-game-overview.md) — pitch, pilares, metas
