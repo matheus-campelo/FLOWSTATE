@@ -691,11 +691,30 @@ async function main() {
       await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:100,y:500,id:1},{x:205,y:510,id:2}]});
       const single = await step(1);
       check(single.locomotion==='run' && single.target===0,'Segundo dedo assumiu o controle');
-      await touch('touchCancel');
+      // O ACK do CDP pode anteceder os pointercancel na fila do renderer.
+      // Observe a entrega de cada contato antes de avançar o relógio físico.
+      const cancelTouches = async (count) => {
+        await run(`window.cancelDone = new Promise(resolve => {
+          const ids = new Set();
+          const onCancel = event => {
+            ids.add(event.pointerId);
+            if (ids.size === ${count}) {
+              window.removeEventListener('pointercancel',onCancel);
+              resolve(ids.size);
+            }
+          };
+          window.addEventListener('pointercancel',onCancel);
+        });`);
+        await touch('touchCancel');
+        return run('return window.cancelDone');
+      };
+      integration.cancelled = [await cancelTouches(2)];
       await touch('touchStart',100,500);
       await touch('touchMove',160,450);
-      await touch('touchCancel');
-      check((await step(1)).locomotion==='run','Swipe cancelado foi consumido');
+      integration.cancelled.push(await cancelTouches(1));
+      const cancelled = await step(1);
+      check(cancelled.locomotion==='run' && cancelled.target===0,
+        'Swipe cancelado foi consumido '+JSON.stringify(cancelled));
       // Retorno ao app exige retomada expressa. Segundos na tela de pausa
       // não pertencem à janela, ao boost ou ao cronômetro da rival.
       await run(`const click=id=>document.getElementById(id).click();
