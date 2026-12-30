@@ -115,3 +115,34 @@ it.each([2,3])('a primeira dica do cano da segunda volta é executável, semente
   expect(a.cause).toBe('');
   expect(a.flow).toBe(225);
 });
+it.each([0,12,14,19,24])('primeira seta nos vãos da linha baixa continua executável a %i', speed=>{
+  for(const first of [true,false]){
+    const r=new AraraRace(42,false), a=r.player;
+    let count=0, last='';
+    while (a.distance<(first ? 149 : 310) && !a.cause) {
+      const d=a.local;
+      a.controls.target=first ? (d<97 ? 0 : -3) : d<151 ? 0 : d<187 ? 1.8 : d<253 ? 0 : -3;
+      const hint=guidance(r);
+      if(d>(first?108:254) && hint.startsWith('↑') && hint!==last) {
+        count++;
+        a.controls.action='jump';
+      }
+      last=hint;
+      a.step(courses[0]!,speed || undefined);
+    }
+    expect(a.cause, 'vão '+(first?131:281)+' a '+speed).toBe('');
+    expect(count).toBe(2);
+  }
+});
+
+it.each([-0.20,0.20,-0.34])('separa o poste da passagem em X=%i',x=>{
+  const r=new AraraRace(42,false), a=r.player;
+  let hint='';
+  while(a.local<167 && !a.cause) {
+    a.controls.target = a.local<136 ? 0 : a.local<151 ? -0.32 : x;
+    if(a.local>=165.5) hint=guidance(r);
+    r.step();
+  }
+  expect(a.cause).toBe('');
+  expect(hint).toBe(x===-0.34 ? '↓  Deslize agora!' : 'Afaste-se do poste');
+});
