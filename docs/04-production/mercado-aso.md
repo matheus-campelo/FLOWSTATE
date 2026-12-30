@@ -14,11 +14,14 @@ Versão 0.1 — 29/12/2026. Números com fonte e data da consulta (29/12/2026); 
 
 Números detalhados de Alto's Odyssey, Temple Run, Rider e Snowboard Party (downloads/receita atuais): **N/D** nesta consulta — levantar via Sensor Tower/AppMagic antes do soft launch se forem usados em decisão.
 
+### Checagem de diferenciação (30/12/2026)
+Após o playtest informal com comparação a Temple Run, confrontamos a hipótese com referências diretas: [Temple Run 2](https://apps.apple.com/to/app/temple-run-2/id572395608) inclui corrida e desafios de carrinho/tirolesa; [Vector](https://play.google.com/store/apps/details?id=com.nekki.vector) oferece parkour e diversidade de movimentos; [Alto's Odyssey](https://altosodyssey.com/press/) usa combos de um toque, física, biomas e wall-riding; [Ski Safari 2](https://apps.apple.com/us/app/ski-safari-2/id952555810) combina manobras e locomoções distintas. Isso não é busca exaustiva de mercado. Não vender “quatro esportes” como monopólio de inovação: testar se o encadeamento contínuo de decisões/manobras que atravessa modalidades é percebido como próprio do FLOWSTATE. Gate humano antecipado no [roadmap](../../ROADMAP.md).
+
 ## 2. O que faz um runner estourar (e a probabilidade honesta)
 
 **Probabilidade:** baixa. Hyper-casual foi o único segmento a crescer em downloads em 2025 (22,05 bilhões de installs, Sensor Tower via compilação consultada em 29/12/2026), mas a cauda é brutal: milhares de runners disputam o mesmo CPI e quase nenhum vira Subway Surfers. "Banger" não se promete; aumenta-se a chance com:
 
-1. **Hook nos 3 primeiros segundos** — nasce correndo, primeira transição antes de 30s; o anúncio/clip mostra a troca de esporte, que nenhum concorrente tem.
+1. **Hook nos 3 primeiros segundos** — nasce correndo, primeira transição antes de 30s; o anúncio/clip mostra a linha de manobras atravessando esportes, não só a mudança de cenário. A hipótese deve ser testada, sem alegar exclusividade de mecânicas isoladas.
 2. **Feel e justiça** — latência baixa, morte explicável, "de novo" em um toque.
 3. **Performance e tamanho** — 60 fps em aparelho médio, app ≤150 MB, abertura ≤5s: cada segundo/MB a mais derruba conversão e retenção.
 4. **Primeira sessão perfeita** — sem conta, sem menu longo, sem anúncio; recompensa e motivo de voltar amanhã claros.
