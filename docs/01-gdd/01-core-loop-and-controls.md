@@ -2,6 +2,10 @@
 
 > **Teste jogável do M0** · [Voo da Arara](../04-production/m0-voo-da-arara.md) usa arraste contínuo com gesto vertical no mesmo toque. O arco decide o duelo aos 360 m e a corrida prossegue. As trocas discretas abaixo continuam em `?classic=1`.
 
+O [contrato ativo de parkour](modalities/parkour.md) combina arraste relativo e gesto vertical. A referência vertical acompanha reversões. O limiar usa 8,3% da largura, com mínimo de 23 px e máximo de 48 px. A zona morta é 16% desse limiar. Rearme por inversão intencional ou repouso de 105 ms. A soltura processa a última posição. O primeiro dedo mantém a captura. Cancelamento e perda de foco limpam intenções pendentes. O toque interrompido não aciona o menu que surgir sob o dedo. A retomada é explícita.
+
+A ação geral pode ser antecipada em 170 ms e o salto ainda cabe até 100 ms depois da borda. O contexto da parede consome a intenção uma vez e bloqueia o mergulho em erro. No voo, ↓ prepara o rolamento durante a descida. A pontuação em amarelo só passa ao saldo ao concluir uma saída válida.
+
 ## 1. Core Loop (dentro da corrida, 2–4 min)
 Nasce correndo → interage com o cenário encadeando manobras e elos em cadeia aberta (*cash-in* no pouso limpo para multiplicar Flow e velocidade) → atravessa setpieces e trocas de zona com **QTEs cinéticos não-letais** (acertar o timing explode Flow e estende o combo; errar segue a linha padrão sem matar) → velocidade e densidade sobem → erro real encerra (ou revive por rewarded/IAP limitado) → resultado com distância, Flow, maior combo bancado, missão progredida e botão gigante de **"de novo"**. Near-miss e *cash-in* sob risco pontuam e celebram — risco calculado é a graça.
 

@@ -2,7 +2,17 @@
 
 [Abrir a apresentação com o mapa e as três cenas (PDF)](referencias/FLOWSTATE-Voo-da-Arara.pdf) · [Consultar a proposta técnica](../03-architecture/adr/0002-parkour-rotas-e-disputa.md)
 
+## Candidato a playtest de manobras · 29/12/2026
+
+Em Duelo ou Livre, toque em **Correr**. Siga pelo centro e puxe para cima na faixa da claraboia. As duas linhas saem do mesmo telhado. A rosa leva ao toldo. Deslize quando aparecer a seta para baixo. A turquesa sobe à parede da arara. Puxe para cima na asa e para baixo no fim do voo. A marquise aceita uma saída perdida. O texto amarelo mostra quanto está em jogo e a confirmação informa quanto entrou no saldo.
+
+Na semente 42, o mercado confirma 340 Flow. A parede com rolamento confirma 1.200. A manobra completa produz uma ultrapassagem aos 86,13 m. Depois da torre, as duas rampas permitem saltar na tinta e ganhar 450 cada no telhado seguinte. A linha assistida segue acessível. Derrota, empate e continuação depois do arco permanecem possíveis.
+
+[Descrição do PR, provas e pendências](voo-m0/candidato.md) · [Ponto A e contatos](voo-m0/README.md) · [Especificação ativa](../01-gdd/modalities/parkour.md). O M0 segue aberto. O M1 permanece congelado. A seção seguinte preserva os números e as imagens da versão anterior.
+
 ## Versão jogável de 29/12/2026
+
+> Registro histórico do Voo anterior às correções de controle e às manobras.
 
 [Decisões de iluminação](../03-architecture/adr/0003-iluminacao-pbr.md) · [Tela inicial](referencias/ui_abertura.png) · [Pista clássica com PBR](referencias/env_classico-pbr.png) · [Vídeo com a iluminação anterior](referencias/voo-da-arara.mp4)
 

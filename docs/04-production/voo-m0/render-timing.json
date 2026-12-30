@@ -1,0 +1,87 @@
+{
+  "timestamp": "2026-12-30T02:35:50.969Z",
+  "backend": "SwiftShader",
+  "viewport": {
+    "width": 390,
+    "height": 844,
+    "dpr": 1
+  },
+  "tiers": [
+    {
+      "tier": "high",
+      "frames": 30,
+      "fps": 1.876935589827009,
+      "frameMsP95": 575.8000000000029,
+      "withinFrameBudget": false,
+      "distance": 9.099999999999998,
+      "drawCalls": 120,
+      "triangles": 77012,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 1024,
+        "bloom": true,
+        "antialias": "MSAA 4x",
+        "pixelRatio": 1,
+        "textures": 15
+      }
+    },
+    {
+      "tier": "medium",
+      "frames": 30,
+      "fps": 2.6288578488932504,
+      "frameMsP95": 437,
+      "withinFrameBudget": false,
+      "distance": 9.099999999999998,
+      "drawCalls": 118,
+      "triangles": 77010,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 768,
+        "bloom": false,
+        "antialias": "hardware",
+        "pixelRatio": 0.88,
+        "textures": 13
+      }
+    },
+    {
+      "tier": "low",
+      "frames": 30,
+      "fps": 3.910017464744677,
+      "frameMsP95": 270.59999999999854,
+      "withinFrameBudget": false,
+      "distance": 9.099999999999998,
+      "drawCalls": 109,
+      "triangles": 63916,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 512,
+        "bloom": false,
+        "antialias": "hardware",
+        "pixelRatio": 0.8,
+        "textures": 13
+      }
+    },
+    {
+      "tier": "minimal",
+      "frames": 30,
+      "fps": 4.435310989222193,
+      "frameMsP95": 395.5,
+      "withinFrameBudget": false,
+      "distance": 9.099999999999998,
+      "drawCalls": 48,
+      "triangles": 44204,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 0,
+        "bloom": false,
+        "antialias": "hardware",
+        "pixelRatio": 0.75,
+        "textures": 11
+      }
+    }
+  ]
+}

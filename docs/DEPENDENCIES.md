@@ -4,6 +4,8 @@ Registro obrigatório de todas as dependências de código, SDKs e assets do pro
 
 Atualizado em: **29/12/2026** (M0 Parkour jogável — `feat/m0-parkour-prototype`, Node `22.23.5` / npm `12.2.2`, `git-lfs` `3.4.1`).
 
+**M0 · Voo da Arara · 29/12/2026.** Tinta bifurcada, marcações de rampa, rede, toldo, viaduto, torre, fita, poses e partículas são geometria e animação procedurais próprias do FLOWSTATE, escritas com assistência de IA (Codex). Responsabilidade da frente de parkour M0. Texturas, HDR e fonte existentes reutilizados sem modificação. As capturas de QA são do executável local, não são assets embarcados. Nenhuma dependência de produto ou licença adicional.
+
 ---
 
 ## 1. Dependências de Runtime (`game/package.json` → `dependencies`)

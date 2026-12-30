@@ -2,6 +2,10 @@
 
 > **Experimento do M0** · A [ADR 0002](adr/0002-parkour-rotas-e-disputa.md) documenta a ramificação de entrada para o duelo e a corrida livre. `AraraRace` e `AraraScene` compartilham as superfícies de `AraraCourse`. A HFSM e o streamer por faixas continuam no modo clássico.
 
+**Candidato M0 de 29/12/2026.** No caminho padrão, `AraraInput` alimenta o alvo contínuo e uma intenção descartável. Em cada passo de 1/60 s, `Athlete` calcula velocidade, interpreta o contexto, resolve apoio e contato e emite eventos. `AraraRace` avança os dois atletas e interpola a chegada. A rival reproduz alvos e gestos gravados na mesma física. Em Livre o segundo corpo fica parado e oculto. Não há ajuste de tempo por resultado.
+
+Cada atleta é dono do saldo, risco, elos, multiplicador, validade e melhor sequência. Máscaras por interação e volta impedem crédito repetido. A passagem da asa usa `qte` e o tempo físico. O pulso visual de até 50 ms altera a câmera sem parar o relógio. Pausa não executa passos. `arara-guidance.ts` lê distâncias e alcance do gesto. As duas bordas móveis de decolagem reutilizam os buffers da pista. Partículas e vetores temporários permanecem pré-alocados. As atualizações do HUD dependem da mudança de valor. Auditoria de alocações e custo térmico em aparelho continuam N/D. Ver [comandos, limites e resultados](../04-production/voo-m0/candidato.md).
+
 Versão 0.4 — 29/12/2026. Decisões são hipóteses com critério de revisão; spike com evidência derruba qualquer uma. Engine: Three.js + Capacitor ([ADR 0001](adr/0001-engine-selection.md) aceita); sistemas abaixo são agnósticos de engine de propósito (critério de escape).
 
 ## 1. Modality State Machine (FSM)

@@ -4,7 +4,11 @@
 
 O [percurso de 360 m](../../04-production/m0-voo-da-arara.md) tem largura de 11,2 m. Arrastar um quarto da tela pede 3 m de deslocamento relativo ao ponto de toque. O movimento lateral tem limite de 11 m/s no chão e 56% dessa velocidade no ar. Ao soltar, o atleta termina o deslocamento pedido. O toque seguinte usa a posição atual como referência. O teclado usa o mesmo controle com A/D ou as setas. Puxar para cima salta e para baixo desliza ou acelera a descida. O jogo aceita a correção horizontal durante o gesto vertical.
 
-Pela direita, a rampa leva ao mural aos 64 m. A indicação de salto aparece aos 77 m. Uma saída limpa chega à passarela e rende 2,5 m/s extras por 1,8 s. Sem salto, a rede e a marquise amortecem a queda, com perda de 2 m/s por um segundo. No mercado, o deslize sob o toldo rende 1,5 m/s por 1,5 s. Vale o melhor bônus ativo, com teto de 24 m/s. O arco decide a disputa pelo instante interpolado de passagem. O relógio de ambos para durante a pausa.
+Na [iteração de manobras](../../04-production/voo-m0/candidato.md), a claraboia admite desvio ou transposição automática. No centro, ↑ entre 17 m e 19,56 m, antes da frente de contato, prepara o speed vault. O apoio válido vale 100 em risco. A saída mantém a sequência. Cancelar com outro salto perde esse valor. O próximo elo tem 5,5 s para ocorrer. A 12 m/s, até a frente do toldo são cerca de 4,88 s desde o apoio. Não há barra obrigatória nesse intervalo.
+
+A tinta rosa desce ao mercado. ↓ antes da frente do toldo deve durar até a saída. O aviso leva em conta a velocidade e os 650 ms do deslize. A saída limpa confirma 340 com o vault. O meio continua livre. A tinta turquesa leva ao mural. O contato pode ser corrigido depois dos 64 m. Na parede, ↑ entre 79 m inclusive e 83,5 m exclusive solta o atleta na diagonal. Há até 170 ms de antecipação. Uma puxada para baixo durante a descida, a até 4,65 m de altura no referencial da pista, prepara a rolagem. Com o vault, o pouso na ponte confirma 840 ou 1.200 com rolagem. Na falha a marquise recebe o atleta, a tentativa perde o valor pendente e a corrida prossegue.
+
+Aos 178,7 e 280,8 m, a assistência preserva a travessia. A tinta marca a janela manual de 120 ms, limitada a 1,5–2,4 m de extensão. Cada pouso válido no telhado de destino vale 450. Um mergulho de volta à própria rampa não rende Flow. O melhor impulso ativo prevalece, com teto de 24 m/s. O arco decide pelo instante de passagem interpolado. Pausa congela os dois atletas. A revanche repete a semente.
 
 ## Referência de três faixas · `?classic=1`
 
