@@ -1,6 +1,6 @@
 import { DifficultyCurve } from '../../core/difficulty-curve';
 import { PARKOUR_PROFILE as profile } from './parkour-profile';
-import { EDGE, LENGTH, WALL_X, clamp, courseAt, type AraraCourse } from './arara-course';
+import { BEAM, BODY, HURDLE, SKYLIGHT, TANK, WALL, launches, launchStart, EDGE, LENGTH, WALL_X, clamp, courseAt, type AraraCourse } from './arara-course';
 
 import { FIXED_TIMESTEP_SEC as DT } from '../../core/contracts';
 export type Motion = 'run' | 'jump' | 'slide' | 'wall' | 'vault' | 'fall';
@@ -56,6 +56,8 @@ export class Athlete {
   private bonus = 0;
   private vault = 0;
   private crossed = 0;
+  private sliding = 0;
+  private wallUsed = false;
   private graze = -10;
   private lastLap = 0;
   private readonly curve = new DifficultyCurve();
@@ -114,6 +116,14 @@ export class Athlete {
     this.ttl = 0;
   }
 
+  private launch(index: number, manual: boolean) {
+    const ramp = launches[index]!;
+    // A 12 m/s o salto longo precisa de mais altura para cruzar os 11 m.
+    const flight = (ramp.land + 0.6 - this.local) / this.speed + DT;
+    const power = Math.max(ramp.power, profile.gravityMps2 * flight / 2 - this.y / flight);
+    this.jump(power, manual ? index + 2 : 0);
+  }
+
   private steer() {
     const input = this.controls;
     if (input.action) {
@@ -127,14 +137,11 @@ export class Athlete {
       if (
         this.buffered === 'jump' ||
         this.buffered === 'slide' ||
-        input.axis < 0 ||
-        input.target < 2.4 ||
-        this.local >= 83.5 ||
-        this.wallTime >= profile.wallRunDurationSec
+        this.local >= WALL.close
       ) {
         const launched = this.buffered === 'jump';
         this.vx = launched ? -4 : -1;
-        input.target = Math.min(input.target, launched ? 2.95 : 4.25);
+        input.target = launched ? clamp(input.target - 1.05, 2.55, 3.9) : 4.25;
         this.jump(launched ? profile.jumpVelocityMps : -7, launched ? 1 : -1);
       } else {
         this.x += (WALL_X - this.x) * 0.34;
@@ -150,8 +157,18 @@ export class Athlete {
     this.x = clamp(this.x + this.vx * DT, -limit, limit);
     if (input.axis) input.target = this.x;
 
-    if (this.buffered === 'jump' && (this.grounded || this.air < profile.coyoteTimeSec))
+    if (this.buffered === 'jump' && (this.grounded || this.air <= profile.coyoteTimeSec || this.motion === 'vault')) {
+      if (this.grounded) {
+        for (let i = 0; i < launches.length; i++) {
+          const ramp = launches[i]!;
+          if (this.x > ramp.left && this.local >= launchStart(ramp.lip, this.speed) && this.local < ramp.lip) {
+            this.launch(i, true);
+            return;
+          }
+        }
+      }
       this.jump(profile.jumpVelocityMps);
+    }
     if (this.buffered === 'slide') {
       if (this.grounded) {
         this.slide = profile.slideDurationSec;
@@ -164,7 +181,9 @@ export class Athlete {
 
   private vertical(course: AraraCourse, before: number, s: number) {
     this.floor = course.floor(this.x, s, this.y + 0.19);
-    if (before < 64 && s >= 64 && this.x >= 3.05 && this.y > 0.8) {
+    if (!this.wallUsed && s >= WALL.start && s < Math.min(WALL.end, 65 + this.speed*0.2)
+        && this.x >= WALL.minX && this.y >= 0.72 && this.y < 3 && this.vy <= 3) {
+      this.wallUsed = true;
       this.motion = 'wall';
       this.wallTime = 0;
       this.vx = this.vy = 0;
@@ -172,12 +191,16 @@ export class Athlete {
       this.signal('wall');
     }
     if (this.motion === 'wall') return;
-    if (this.grounded && this.x > 0 && before < 178.7 && s >= 178.7) this.jump(12.3, 2);
-    if (this.grounded && this.x > 1 && before < 280.8 && s >= 280.8) this.jump(14.5, 3);
+    if (this.grounded) {
+      for (let i=0;i<launches.length;i++) {
+        const ramp = launches[i]!;
+        if (this.x > ramp.left && before < ramp.lip && s >= ramp.lip) this.launch(i, false);
+      }
+    }
     if (this.motion === 'vault') {
-      this.vault -= DT;
-      this.y = Math.max(0, 1.15 * Math.sin((Math.PI * this.vault) / 0.44));
-      if (this.vault <= 0) this.motion = 'run';
+      this.vault -= this.speed * DT;
+      this.y = this.floor + Math.max(0, 1.18 * Math.sin(Math.PI * this.vault / 3.6));
+      if (this.vault <= 0) { this.motion = 'run'; this.air = 0; }
       return;
     }
     if (this.grounded && this.floor >= this.y - 0.16) {
@@ -198,59 +221,85 @@ export class Athlete {
       this.y = this.floor;
       this.motion = 'run';
       this.signal('land');
-      if (this.bonus === 1 && this.x >= 2.03 && s >= 89 && this.y >= 0)
+      if (this.bonus === 1 && this.x >= 2.15 && s >= 89 && this.y >= 0)
         this.reward(2.5, 1.8, 'Voo da Arara');
-      if (this.bonus === 2 && this.x > 0) this.reward(2.5, 1.8, 'Salto alto');
-      if (this.bonus === 3 && this.x >= 1 && s >= 292) this.reward(2.5, 1.8, 'Salto longo');
+      if (this.bonus === 2 && this.x > 0) this.reward(2.5, 1.8, launches[0].name);
+      if (this.bonus === 3 && this.x >= 1 && s >= 292) this.reward(2.5, 1.8, launches[1].name);
       if (this.bonus === -1 || (s > 65 && s < 106 && this.y < -2)) this.miss();
       this.bonus = 0;
     }
     if (this.y < -5) this.die('Queda entre os telhados');
   }
 
-  private collisions(course: AraraCourse, s: number) {
+  private contact(soft: boolean, reason: string, safe = false) {
+    if (safe || (soft && this.time - this.graze > 3)) {
+      this.miss();
+      this.graze = this.time;
+    } else this.die(reason);
+  }
+
+  private collisions(course: AraraCourse, before: number, s: number, x0: number, y0: number) {
     for (let i = 0; i < course.hazards.length; i++) {
-      const h = course.hazards[i]!;
-      if (this.crossed & (1 << i)) continue;
-      const dz = s - h.s;
-      const vault = h.kind === 'vault';
-      const tank = h.kind === 'tank';
-      const radius = (h.right - h.left) / 2;
-      const halfDepth = tank ? radius + 0.27 : h.depth / 2 + 0.25;
-      if (dz < (vault ? -2.65 : -halfDepth) || dz > halfDepth) continue;
-      const overlap = tank
-        ? halfDepth - Math.hypot(this.x - h.left - radius, dz)
-        : Math.min(this.x - h.left, h.right - this.x) + 0.27;
-      if (overlap <= 0) continue;
-      const overhead = h.kind === 'awning' || h.kind === 'pipe';
-      const clearance = this.y - h.y;
-      if (clearance > (h.kind === 'tank' ? 3.4 : overhead ? 2.1 : 1.05)) continue;
-      this.crossed |= 1 << i;
-      if (vault) {
-        if (this.grounded) {
-          this.vault = 0.44;
+      const h = course.hazards[i]!, bit = 1 << i;
+      if (this.crossed & bit || Math.abs(s - h.s) > 4) continue;
+      const dx = this.x - x0, ds = s - before, dz = s - h.s;
+      const half = h.depth / 2;
+      if (h.kind === 'tank') {
+        // Distância mínima do segmento ao cilindro. Espera a penetração
+        // real ou a tangência, evitando classificar toda frente como raspão.
+        const cx = this.x - (h.left + h.right) / 2;
+        const t = clamp((cx*dx + dz*ds) / (dx*dx + ds*ds), 0, 1);
+        const depth = half + TANK.hoop - Math.hypot(cx - t*dx, dz - t*ds);
+        if (depth <= -BODY || this.y >= TANK.top - 0.08) continue;
+        if (depth < 0.12 && t === 0) continue;
+        this.crossed |= bit;
+        this.contact(depth < 0.12, 'Desvie do reservatório');
+      } else if (h.kind === 'vault') {
+        const front = h.s - half - SKYLIGHT.rim;
+        if (s < front - SKYLIGHT.reach) continue;
+        this.crossed |= bit;
+        if (s <= front && this.grounded && Math.abs(this.y-h.y)<0.1 &&
+            this.x >= h.left-SKYLIGHT.rim && this.x <= h.right+SKYLIGHT.rim) {
+          this.vault = 3.6;
           this.motion = 'vault';
           this.air = 1;
+          this.slide = 0;
           this.signal('vault');
         }
-      } else if (overhead && this.motion === 'slide') {
-        this.reward(1.5, 1.5, 'Rasteira');
-      } else if (
-        h.kind === 'awning' ||
-        (Math.min(this.x - h.left, h.right - this.x) + 0.27 < 0.18 && this.time - this.graze > 3)
-      ) {
-        this.miss();
-        this.graze = this.time;
       } else {
-        this.die(
-          overhead
-            ? 'Deslize sob o cano'
-            : h.kind === 'tank'
-              ? 'Desvie do reservatório'
-              : 'Salte a barreira',
-        );
-        return;
+        const hurdle = h.kind === 'hurdle', market = h.kind === 'awning';
+        const face = half + (hurdle ? HURDLE.lip : BEAM.lip);
+        if (dz < -face || dz-ds > face) continue;
+        const u = clamp((dz + face)/ds,0,1);
+        const x = x0 + dx*u;
+        const feet = y0 + (this.y-y0)*u - h.y;
+        const inside = Math.min(x - h.left,h.right - x);
+        if (hurdle) {
+          const depth = inside + HURDLE.cap;
+          if (depth <= -BODY || feet >= HURDLE.top - 0.08) continue;
+          this.crossed |= bit;
+          this.contact(depth < 0.12 || feet >= HURDLE.top-0.2, 'Salte a barreira');
+        } else {
+          // O poste pode ser mais estreito que um passo a 24 m/s.
+          const post = dz >= -BEAM.halfDepth && dz-ds <= BEAM.halfDepth &&
+            Math.abs(inside) < BEAM.post + BODY;
+          if (post && feet < 2) {
+            this.crossed |= bit;
+            this.contact(true, 'Desvie do poste', market);
+          } else if (inside > -BODY && feet < BEAM.top-0.08 && feet +
+              (this.motion === 'slide' ? 0.96 : 1.74) > BEAM.bottom+0.05) {
+            this.crossed |= bit;
+            this.contact(inside < 0.12, 'Deslize sob o cano', market);
+          } else {
+            if (this.motion === 'slide' && inside > BODY + BEAM.post) this.sliding |= bit;
+            if (dz >= face && this.sliding & bit && this.motion === 'slide' && inside > BODY+BEAM.post) {
+              this.crossed |= bit;
+              this.reward(1.5, 1.5, 'Rasteira');
+            }
+          }
+        }
       }
+      if (this.cause) return;
     }
   }
 
@@ -260,7 +309,14 @@ export class Athlete {
     this.impact = Math.max(0, this.impact - DT * 5);
     this.stumble = Math.max(0, this.stumble - DT);
     if ((this.boostLeft -= DT) <= 0) this.boost = 0;
-    const previousX = this.x;
+    const previousX = this.x, previousY = this.y;
+    const pace = this.curve.update(
+      this.time,
+      profile.baseSpeedMps,
+      profile.maxSpeedMps,
+      this.distance,
+    );
+    this.speed = Math.min(profile.maxSpeedMps, (paceMps ?? pace.targetSpeedMps) + this.boost);
     this.steer();
     // Travar apenas o avanço lateral contra a face da rampa. Quem já
     // corre sob a passarela continua apoiado na superfície inferior.
@@ -270,27 +326,27 @@ export class Athlete {
       course.floor(this.x, before, this.y + 0.19) === -Infinity &&
       course.floor(this.x, before, Infinity) > this.y + 0.19
     ) {
-      this.x = previousX;
-      this.vx = 0;
+      // Deslize até a face sem sobrepor pisos nem cancelar a inércia.
+      let lo = previousX, hi = this.x;
+      for (let i=0;i<8;i++) {
+        const mid = (lo+hi)*0.5;
+        if (course.floor(mid,before,this.y+0.19) > -Infinity) lo=mid;
+        else hi=mid;
+      }
+      this.x = lo;
     }
-    const pace = this.curve.update(
-      this.time,
-      profile.baseSpeedMps,
-      profile.maxSpeedMps,
-      this.distance,
-    );
-    this.speed = Math.min(profile.maxSpeedMps, (paceMps ?? pace.targetSpeedMps) + this.boost);
     const ds = this.speed * DT;
     this.distance += ds;
     if (!this.tower && this.distance >= 106) this.tower = this.time + (106 - before) / this.speed;
     if (this.lap !== this.lastLap) {
       if (!this.finish) this.finish = this.time + (LENGTH - before) / this.speed;
       this.lastLap = this.lap;
-      this.crossed = 0;
+      this.crossed = this.sliding = 0;
+      this.wallUsed = false;
     }
     this.time += DT;
     this.vertical(course, before, this.local);
-    if (!this.cause) this.collisions(course, this.local);
+    if (!this.cause) this.collisions(course, before, this.local, previousX, previousY);
   }
 }
 
@@ -314,6 +370,7 @@ function recordRival() {
     athlete.step(courseAt(0, 0));
     n++;
   }
+  if (!athlete.finish || athlete.cause) throw new Error('Fita da rival sem chegada válida');
   return { xs, moves, finish: athlete.finish };
 }
 

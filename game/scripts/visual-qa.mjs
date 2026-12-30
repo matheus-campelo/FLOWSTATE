@@ -1,8 +1,8 @@
-/* global Buffer, URL, WebSocket, fetch, setTimeout, clearTimeout */
+/* global Buffer, URL, setTimeout, clearTimeout */
 /**
  * FLOWSTATE — Script de QA Visual e Benchmark Headless Mobile (390×844).
  *
- * Zero dependências externas (usa Node 22 nativo: http, fs, child_process, fetch, WebSocket).
+ * Zero dependências externas (usa Node 22 nativo: fs, child_process, CDP via pipes).
  * Executa contra `game/dist/` já compilado:
  *   node game/scripts/visual-qa.mjs
  *   node game/scripts/visual-qa.mjs --timing  (mede a largada sem capturas)
@@ -21,7 +21,7 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
+
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const GAME_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(GAME_DIR, 'dist');
-const ARTIFACTS_DIR = path.join(GAME_DIR, 'qa-artifacts');
+const ARTIFACTS_DIR = path.resolve(GAME_DIR, process.env.M0_REPORT || 'qa-artifacts');
 
 const VIEWPORT_WIDTH = 390;
 const VIEWPORT_HEIGHT = 844;
@@ -64,230 +64,62 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function startStaticServer(rootDir) {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
-      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
-      if (reqUrl.pathname === '/favicon.ico') {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-
-      const decodedPath = decodeURIComponent(reqUrl.pathname);
-      const safeRelPath = path
-        .normalize(decodedPath)
-        .replace(/^(\.\.(\/|\\|$))+/, '');
-      let filePath = path.join(rootDir, safeRelPath);
-
-      if (!filePath.startsWith(rootDir)) {
-        res.writeHead(403);
-        res.end('Forbidden');
-        return;
-      }
-
-      if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(filePath, 'index.html');
-      }
-
-      if (!fs.existsSync(filePath)) {
-        if (!path.extname(filePath)) {
-          filePath = path.join(rootDir, 'index.html');
-        } else {
-          res.writeHead(404);
-          res.end('Not found');
-          return;
-        }
-      }
-
-      const ext = path.extname(filePath).toLowerCase();
-      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-      res.writeHead(200, {
-        'Content-Type': contentType,
-        'Cache-Control': 'no-store',
-      });
-      fs.createReadStream(filePath).pipe(res);
-    });
-
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      if (!addr || typeof addr === 'string') {
-        reject(new Error('Failed to bind static server port'));
-        return;
-      }
-      resolve({ server, port: addr.port });
-    });
-  });
-}
-
+// Chrome DevTools por pipes. Serve só o dist local, sem depender de portas TCP.
 function launchChrome(userDataDir) {
-  return new Promise((resolve, reject) => {
-    const args = [
-      '--headless=new',
-      ...(nativeGL ? [] : [
-        '--use-gl=angle',
-        '--use-angle=swiftshader',
-        '--enable-unsafe-swiftshader',
-        '--ignore-gpu-blocklist',
-      ]),
-      `--window-size=${VIEWPORT_WIDTH},${VIEWPORT_HEIGHT}`,
-      '--remote-debugging-port=0',
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu-sandbox',
-      '--disable-background-timer-throttling',
-      '--disable-renderer-backgrounding',
-      '--disable-backgrounding-occluded-windows',
-      '--disable-extensions',
-      '--mute-audio',
-      `--user-data-dir=${userDataDir}`,
-      'about:blank',
-    ];
-
-    const proc = spawn(CHROME_BIN, args, {
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
-
-    let stderrBuf = '';
-    let settled = false;
-
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        proc.kill('SIGKILL');
-        reject(
-          new Error(
-            `Timed out waiting for Chrome DevTools endpoint.\nStderr:\n${stderrBuf}`,
-          ),
-        );
-      }
-    }, 15_000);
-
-    proc.on('error', (err) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        reject(err);
-      }
-    });
-
-    proc.on('exit', (code, signal) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        reject(
-          new Error(
-            `Chrome exited early (code=${code}, signal=${signal}).\nStderr:\n${stderrBuf}`,
-          ),
-        );
-      }
-    });
-
-    proc.stderr.on('data', (chunk) => {
-      const text = chunk.toString('utf8');
-      stderrBuf += text;
-      const match = /DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/[^\s]+)/.exec(
-        stderrBuf,
-      );
-      if (match && !settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve({
-          proc,
-          browserWsUrl: match[1],
-          debugPort: Number(match[2]),
-        });
-      }
-    });
-  });
-}
-
-async function getPageWebSocketUrl(debugPort) {
-  const endpoint = `http://127.0.0.1:${debugPort}/json/list`;
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const res = await fetch(endpoint);
-    if (res.ok) {
-      const targets = await res.json();
-      const page = Array.isArray(targets)
-        ? targets.find(
-            (t) =>
-              t &&
-              t.type === 'page' &&
-              typeof t.webSocketDebuggerUrl === 'string',
-          )
-        : null;
-      if (page) {
-        return page.webSocketDebuggerUrl;
-      }
-    }
-    await sleep(150);
-  }
-  throw new Error('Could not locate Chrome page target WebSocket URL.');
+  return spawn(CHROME_BIN, [
+    '--headless=new', '--remote-debugging-pipe', '--no-first-run',
+    '--disable-background-networking', '--disable-extensions', '--mute-audio',
+    '--disable-dev-shm-usage', '--no-sandbox', '--disable-gpu-sandbox',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    ...(nativeGL ? [] : ['--use-gl=angle', '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']),
+    '--user-data-dir=' + userDataDir, 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
 }
 
 class CdpClient {
-  constructor(wsUrl) {
-    this.ws = new WebSocket(wsUrl);
+  constructor(proc) {
+    this.proc = proc;
     this.nextId = 1;
     this.pending = new Map();
     this.listeners = new Map();
   }
 
   async connect() {
-    await new Promise((resolve, reject) => {
-      const onOpen = () => {
-        cleanup();
-        resolve();
-      };
-      const onError = (err) => {
-        cleanup();
-        reject(err instanceof Error ? err : new Error(String(err)));
-      };
-      const cleanup = () => {
-        this.ws.removeEventListener('open', onOpen);
-        this.ws.removeEventListener('error', onError);
-      };
-      this.ws.addEventListener('open', onOpen);
-      this.ws.addEventListener('error', onError);
+    let buffer = '';
+    this.proc.stdio[4].setEncoding('utf8').on('data', (chunk) => {
+      const messages = (buffer + chunk).split('\0');
+      buffer = messages.pop();
+      for (const line of messages) this.receive(JSON.parse(line));
     });
-
-    this.ws.addEventListener('message', (event) => {
-      let msg;
-      try {
-        msg = JSON.parse(String(event.data));
-      } catch {
-        return;
-      }
-
-      if (typeof msg.id === 'number') {
-        const entry = this.pending.get(msg.id);
-        if (entry) {
-          this.pending.delete(msg.id);
-          clearTimeout(entry.timer);
-          if (msg.error) {
-            entry.reject(
-              new Error(
-                `CDP error on ${entry.method}: ${JSON.stringify(msg.error)}`,
-              ),
-            );
-          } else {
-            entry.resolve(msg.result ?? {});
-          }
-        }
-        return;
-      }
-
-      if (typeof msg.method === 'string') {
-        const handlers = this.listeners.get(msg.method);
-        if (handlers) {
-          for (const handler of handlers) {
-            handler(msg.params ?? {});
-          }
-        }
-      }
+    const { targetInfos } = await this.send('Target.getTargets');
+    const page = targetInfos.find(t => t.type === 'page');
+    const attached = await this.send('Target.attachToTarget', { targetId: page.targetId, flatten:true });
+    this.sessionId = attached.sessionId;
+    this.on('Fetch.requestPaused', ({requestId,request}) => {
+      const url = new URL(request.url);
+      const asset = path.resolve(DIST_DIR, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+      const valid = url.origin === 'http://localhost' && asset.startsWith(DIST_DIR + path.sep)
+        && fs.existsSync(asset) && fs.statSync(asset).isFile();
+      void this.send('Fetch.fulfillRequest', {
+        requestId, responseCode: valid ? 200 : url.pathname === '/favicon.ico' ? 204 : 404,
+        responseHeaders: [{name:'Content-Type', value:MIME_TYPES[path.extname(asset)] || 'application/octet-stream'}],
+        body: valid ? fs.readFileSync(asset).toString('base64') : '',
+      });
     });
+    await this.send('Fetch.enable', { patterns:[{ urlPattern:'http*' }] });
+  }
+
+  receive(msg) {
+    const entry = this.pending.get(msg.id);
+    if (entry) {
+      this.pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.error) entry.reject(new Error(entry.method + ' ' + JSON.stringify(msg.error)));
+      else entry.resolve(msg.result ?? {});
+    } else {
+      for (const handler of this.listeners.get(msg.method) || []) handler(msg.params ?? {});
+    }
   }
 
   on(method, handler) {
@@ -299,7 +131,7 @@ class CdpClient {
     handlers.push(handler);
   }
 
-  send(method, params = {}, timeoutMs = 20_000) {
+  send(method, params = {}, timeoutMs = 45_000) {
     const id = this.nextId;
     this.nextId += 1;
 
@@ -310,7 +142,7 @@ class CdpClient {
       }, timeoutMs);
 
       this.pending.set(id, { method, resolve, reject, timer });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      this.proc.stdio[3].write(JSON.stringify({ id, method, params, sessionId:this.sessionId }) + '\0');
     });
   }
 
@@ -332,7 +164,7 @@ class CdpClient {
 
   close() {
     try {
-      this.ws.close();
+      this.proc.stdio[3].end('{"id":0,"method":"Browser.close"}\0');
     } catch {
       // Ignore close error.
     }
@@ -394,31 +226,6 @@ function formatRemoteObjectArg(arg) {
   if (typeof arg.value === 'string') return arg.value;
   if (arg.value !== undefined) return JSON.stringify(arg.value);
   return arg.description || arg.type || '';
-}
-
-async function triggerGesture(cdp, gesture, fallbackKey) {
-  const gestureJson = JSON.stringify(gesture);
-  const keyJson = JSON.stringify(fallbackKey);
-  await cdp.evaluate(`
-    (() => {
-      const dbg = window.__FLOWSTATE_DEBUG__;
-      if (dbg && typeof dbg.triggerGesture === 'function') {
-        dbg.triggerGesture(${gestureJson});
-        return 'debug.triggerGesture';
-      }
-      if (dbg && typeof dbg.gesture === 'function') {
-        dbg.gesture(${gestureJson});
-        return 'debug.gesture';
-      }
-      if (dbg && typeof dbg.sendGesture === 'function') {
-        dbg.sendGesture(${gestureJson});
-        return 'debug.sendGesture';
-      }
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: ${keyJson}, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent('keyup', { key: ${keyJson}, bubbles: true }));
-      return 'keyboard-fallback';
-    })()
-  `);
 }
 
 async function readDebugMetrics(cdp) {
@@ -584,7 +391,7 @@ async function timeStart(cdp) {
           graphics: d.getGraphicsInfo()
         };
       })()
-    `, true, 180_000);
+    `, true, 360_000);
     if (Math.abs(measurement.distance - 9.1) > 0.001 || !(measurement.drawCalls > 0) ||
         measurement.drawCalls > MAX_DRAW_CALLS || measurement.triangles > MAX_TRIANGLES)
       throw new Error('Amostra inválida ou acima do orçamento de desenho em ' + tier);
@@ -620,20 +427,13 @@ async function main() {
   const logErrors = [];
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowstate-qa-'));
 
-  let server = null;
   let chromeProc = null;
   let cdp = null;
 
   try {
-    const startedServer = await startStaticServer(DIST_DIR);
-    server = startedServer.server;
-    const targetUrl = `http://127.0.0.1:${startedServer.port}/?bench=1`;
-
-    const launched = await launchChrome(userDataDir);
-    chromeProc = launched.proc;
-
-    const pageWsUrl = await getPageWebSocketUrl(launched.debugPort);
-    cdp = new CdpClient(pageWsUrl);
+    const targetUrl = 'http://localhost/?bench=1';
+    chromeProc = launchChrome(userDataDir);
+    cdp = new CdpClient(chromeProc);
     await cdp.connect();
 
     cdp.on('Runtime.consoleAPICalled', (params) => {
@@ -675,8 +475,9 @@ async function main() {
 
     await cdp.send('Page.navigate', { url: targetUrl });
 
-    const ready = await waitForAppReady(cdp, 15_000);
+    const ready = await waitForAppReady(cdp, 45_000);
     if (!ready) {
+      console.error(consoleErrors,exceptions,logErrors);
       throw new Error(
         'Timed out waiting for <canvas> and window.__FLOWSTATE_DEBUG__.',
       );
@@ -689,216 +490,142 @@ async function main() {
       return;
     }
 
-    // Fixa tier 'high' (com outlines inverted hull ativos) para capturas-régua e medição real.
-    await cdp.evaluate(`
-      (() => {
-        const dbg = window.__FLOWSTATE_DEBUG__;
-        if (dbg && typeof dbg.setQualityTier === 'function') {
-          dbg.setQualityTier('high');
-          return 'setQualityTier';
-        }
-        if (dbg && typeof dbg.setQuality === 'function') {
-          dbg.setQuality('high');
-          return 'setQuality';
-        }
-        return 'unavailable';
-      })()
-    `);
-    await waitForRafFrames(cdp, 3);
-
-    // 1. Title screen screenshot + cold start metrics
-    const titlePngB64 = await capturePngBase64(cdp);
-    writePngFromBase64(
-      path.join(ARTIFACTS_DIR, '01-title-mobile.png'),
-      titlePngB64,
-    );
-    const titleMetrics = await readDebugMetrics(cdp);
-
-    // 2. Deterministic run (seed 42)
-    await cdp.evaluate(`
-      (() => {
-        const dbg = window.__FLOWSTATE_DEBUG__;
-        if (dbg && typeof dbg.startRun === 'function') {
-          dbg.startRun(42);
-          return true;
-        }
-        return false;
-      })()
-    `);
-    await sleep(1500);
-    await waitForRafFrames(cdp, 3);
-    const runPngB64 = await capturePngBase64(cdp);
-    writePngFromBase64(
-      path.join(ARTIFACTS_DIR, '02-gameplay-run.png'),
-      runPngB64,
-    );
-
-    // 3. Jump action
-    await triggerGesture(cdp, 'swipe_up', 'ArrowUp');
-    await sleep(220);
-    await waitForRafFrames(cdp, 2);
-    const jumpPngB64 = await capturePngBase64(cdp);
-    writePngFromBase64(
-      path.join(ARTIFACTS_DIR, '03-gameplay-jump.png'),
-      jumpPngB64,
-    );
-
-    // 4. Lane shift + slide/fast-fall action
-    await triggerGesture(cdp, 'swipe_right', 'ArrowRight');
-    await sleep(160);
-    await triggerGesture(cdp, 'swipe_down', 'ArrowDown');
-    await sleep(160);
-    await waitForRafFrames(cdp, 2);
-    const actionPngB64 = await capturePngBase64(cdp);
-    writePngFromBase64(
-      path.join(ARTIFACTS_DIR, '04-gameplay-action.png'),
-      actionPngB64,
-    );
-
-    // 5. Metrics + 48x48 thumbnail derived from full gameplay frame
-    const finalMetrics = await readDebugMetrics(cdp);
-    const thumbDataUrl = await generateThumbnail48px(cdp, runPngB64);
-    writePngFromBase64(
-      path.join(ARTIFACTS_DIR, '05-thumbnail-48px.png'),
-      thumbDataUrl,
-    );
-
-    // 6. Close-up do avatar (costas 3/4 de perto: fone, cabelo, tênis e contorno)
-    await cdp.evaluate(`
-      (() => {
-        const dbg = window.__FLOWSTATE_DEBUG__;
-        if (!dbg) return false;
-        if (typeof dbg.startRun === 'function') {
-          dbg.startRun(42);
-        }
-        if (typeof dbg.stepSimulation === 'function') {
-          dbg.stepSimulation(8);
-        }
-        const snap = typeof dbg.getSnapshot === 'function' ? dbg.getSnapshot() : null;
-        const x = snap && typeof snap.lateralX === 'number' ? snap.lateralX : 0;
-        const y = snap && typeof snap.y === 'number' ? snap.y : 0;
-        if (typeof dbg.setCameraDebugPose === 'function') {
-          dbg.setCameraDebugPose({
-            position: [x + 1.9, y + 1.55, 3.05],
-            lookAt: [x, y + 1.08, 0],
-            fovDeg: 46,
-          });
-          return true;
-        }
-        return false;
-      })()
-    `);
-    await waitForRafFrames(cdp, 2);
-    const closeupPngB64 = await capturePngBase64(cdp);
-    writePngFromBase64(
-      path.join(ARTIFACTS_DIR, '06-closeup-avatar.png'),
-      closeupPngB64,
-    );
-
-    // 7. Restaura câmera padrão e captura pôster HQ de morte justa
-    await cdp.evaluate(`
-      (() => {
-        const dbg = window.__FLOWSTATE_DEBUG__;
-        if (!dbg) return false;
-        if (typeof dbg.setCameraDebugPose === 'function') {
-          dbg.setCameraDebugPose(null);
-        }
-        if (typeof dbg.forceState === 'function') {
-          dbg.forceState('gameover', { reason: 'frontal_collision' });
-          return true;
-        }
-        return false;
-      })()
-    `);
-    await waitForRafFrames(cdp, 2);
-    const gameoverPngB64 = await capturePngBase64(cdp);
-    writePngFromBase64(
-      path.join(ARTIFACTS_DIR, '07-gameover-poster.png'),
-      gameoverPngB64,
-    );
-
-    // Um único dedo dirige, sustenta a parede e salta. Avançar somente a
-    // simulação elimina a variação de FPS do SwiftShader entre as máquinas.
-    const checkpoints = [];
+    const baseline = process.argv.includes('--baseline');
+    const final = !baseline && !process.argv.includes('--stage-a');
     const run = (code) => cdp.evaluate(
       '(() => { const d = window.__FLOWSTATE_DEBUG__; ' + code + ' })()',
     );
-    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }],
+    const touch = (type,x,y) => cdp.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{x,y,id:1}],
     });
-    const step = (ticks) => run('d.stepSimulation(' + ticks + '); return d.getSnapshot()');
+    const drag = async (dx,dy=0) => {
+      const x = dx > 0 ? 45 : 345;
+      await touch('touchStart',x,565);
+      await touch('touchMove',x + dx,565 + dy);
+      await touch('touchEnd');
+    };
+    const step = n => run('d.stepSimulation(' + n + '); return d.getSnapshot()');
+    const at = async meters => {
+      const a = await run(`
+        const goal = ${meters};
+        let budget = 2000, a = d.getSnapshot();
+        while (a.distanceMeters < goal && !a.cause && budget > 0 && d.getState() === 'playing') {
+          const n = Math.max(1, Math.floor((goal-a.distanceMeters)*60/24));
+          d.stepSimulation(n,false);
+          budget -= n;
+          a = d.getSnapshot();
+        }
+        d.stepSimulation(0);
+        return a;`);
+      if (a.cause || Math.abs(a.distanceMeters - meters) > 0.401)
+        throw new Error('Não chegou a ' + meters + 'm ' + JSON.stringify(a));
+      return a;
+    };
+    const checkpoints = [];
     const capture = async (pathName) => {
       await waitForRafFrames(cdp, 2);
-      const { drawCalls, triangles, snapshot } = await readDebugMetrics(cdp);
+      const { drawCalls, triangles } = await readDebugMetrics(cdp);
+      const snapshot = await run('return d.getSnapshot()');
       if (!(drawCalls > 0 && drawCalls <= MAX_DRAW_CALLS &&
-          triangles > 0 && triangles <= MAX_TRIANGLES)) {
-        throw new Error('Render fora do orçamento em ' + pathName);
-      }
+          triangles > 0 && triangles <= MAX_TRIANGLES))
+        throw new Error('Render fora do orçamento em ' + pathName + ' ' + drawCalls + ' / ' + triangles);
       checkpoints.push({pathName, drawCalls, triangles, snapshot});
+      console.log(pathName, snapshot.distanceMeters.toFixed(2),snapshot.locomotion,snapshot.score);
       writePngFromBase64(path.join(ARTIFACTS_DIR, pathName), await capturePngBase64(cdp));
     };
-    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-    await run("d.freeze(true); document.getElementById('restart').click()");
-    await step(18);
+    const check = (ok,what) => { if(!ok) throw new Error(what); };
+    await cdp.send('Emulation.setTouchEmulationEnabled', {enabled:true});
+    await run("d.freeze(true); d.setQualityTier('high')");
+    const titleMetrics = await readDebugMetrics(cdp);
+    const save = async file => writePngFromBase64(path.join(ARTIFACTS_DIR,file), await capturePngBase64(cdp));
+    await save('01-title-mobile.png');
+    await run("d.startRun(42)");
+    await at(4);
     await capture('08-duelo.png');
-    await step(159);
-    await touch('touchStart', 130, 620);
-    await touch('touchMove', 260, 620);
-    await step(60);
+    const thumb = await generateThumbnail48px(cdp,await capturePngBase64(cdp));
+    writePngFromBase64(path.join(ARTIFACTS_DIR,'05-thumbnail-48px.png'), thumb);
+    const fixed = async (name,position,lookAt,fovDeg=63) => {
+      await run('d.setCameraDebugPose('+JSON.stringify({position,lookAt,fovDeg})+')');
+      await capture(name);
+      await run('d.setCameraDebugPose(null)');
+    };
+    await fixed('06-closeup-avatar.png',[1.9,1.55,3.05],[0,1.08,0],46);
+    await at(18);
+    if(final) await drag(0,-68);
+    await at(21);
+    await capture('02-vault.png');
+    await at(37);
     await capture('09-bifurcacao.png');
-    const wall = await step(105);
-    if (wall.locomotion !== 'wall') throw new Error('Falhou a entrada no mural por toque');
+    await touch('touchStart',130,620);
+    await touch('touchMove',260,620);
+    await at(72);
     await capture('10-mural.png');
-    await touch('touchMove', 260, 525);
+    const wall = await at(81);
+    check(wall.locomotion === 'wall','Entrada no mural por toque');
+    await capture('10-asa.png');
+    await touch('touchMove',260,525);
     await touch('touchEnd');
-    const jump = await step(38);
-    if (jump.locomotion !== 'jump' || jump.y < 1) throw new Error('Falhou o salto no mural');
+    const jump = await at(86);
+    check(jump.locomotion === 'jump' && jump.y>1, 'Falhou o salto');
     await capture('11-voo.png');
-    const land = await step(55);
-    if (!land.score) throw new Error('Pouso sem Flow');
+    await at(91);
+    if(final) await drag(0,65);
+    const land = await at(96);
+    check(land.score>0,'Pouso sem Flow');
+    await capture('11-reencontro.png');
     await run("document.getElementById('pause').click()");
     const paused = await step(60);
-    if (paused.distanceMeters !== land.distanceMeters || paused.opponent !== land.opponent)
-      throw new Error('O duelo avançou na pausa');
+    check(JSON.stringify(paused)===JSON.stringify(land),'O duelo avançou na pausa');
     await run("document.getElementById('resume').click()");
-    await step(336);
-    await touch('touchStart', 330, 570);
-    await touch('touchMove', 104, 570);
-    await touch('touchEnd');
-    await step(135);
-    await touch('touchStart', 55, 570);
-    await touch('touchMove', 330, 570);
-    await touch('touchEnd');
-    await step(384);
+    await at(98);
+    await drag(-58);
+    await at(156);
+    await drag(84);
+    await at(176);
+    await capture('16-rampa.png');
+    await at(178);
+    await drag(0,-66);
+    await at(194);
+    await drag(-187);
+    await at(235);
+    await drag(156);
+    await at(278);
+    await capture('17-rampa.png');
+    await at(280);
+    await drag(0,-66);
+    await at(351);
     await capture('12-arco.png');
-    const finished = await step(69);
-    if (finished.result !== 'Vitória' || finished.distanceMeters <= 360)
-      throw new Error('A corrida não continuou após a vitória');
+    const finished = await at(366);
+    check(finished.result === (baseline ? '2º lugar':'Vitória'),JSON.stringify(finished));
     await capture('13-resultado.png');
-    await run("document.getElementById('pause').click(); document.getElementById('home').click(); document.getElementById('solo').click(); document.getElementById('start').click()");
-    await step(155);
-    await touch('touchStart', 235, 570);
-    await touch('touchMove', 140, 570);
-    await touch('touchEnd');
-    await step(166);
-    await touch('touchStart', 180, 520);
-    await touch('touchMove', 180, 620);
-    await touch('touchEnd');
-    const solo = await step(16);
-    if (solo.locomotion !== 'slide' || solo.opponent !== 0 || !solo.score)
-      throw new Error('Falhou o deslize pelo mercado no modo livre');
+    await run("document.getElementById('pause').click(); document.getElementById('home').click(); document.getElementById('solo').click(); d.startRun(42)");
+    await at(18);
+    if(final) await drag(0,-70);
+    await at(36);
+    await drag(-85);
+    await at(75);
+    await drag(0,74);
+    await at(78.5);
     await capture('14-mercado.png');
-    await run("d.startRun(42); d.triggerGesture('swipe_right')");
-    await step(322);
-    const recovery = await step(80);
-    if (recovery.y >= -2 || recovery.cause) throw new Error('Falha na marquise de recuperação');
+    const solo = await at(82);
+    check(solo.opponent===0 && solo.score>0, 'Falhou mercado livre');
+    await run('d.startRun(42)');
+    await drag(130);
+    const recovery = await at(92);
+    check(recovery.y < -2 && !recovery.cause,'Falha na marquise de recuperação');
     await capture('15-marquise.png');
-
+    await at(112);
+    await drag(-234);
+    await step(180);
+    check(await run("return d.getState()==='gameover'"),'Faltou queda real');
+    await save('07-gameover-poster.png');
+    await run("document.getElementById('restart').click()");
+    check((await step(0)).distanceMeters===0,'Revanche não reiniciou');
+    const finalMetrics = await readDebugMetrics(cdp);
     // Mesma simulação, inclusive ao destruir e recriar os alvos de HDR.
     const graphics = [];
     await run('d.startRun(42)');
-    const frozen = await step(18);
+    const frozen = await at(4);
     for (const [tier, shadowSize] of [
       ['high', 1024], ['medium', 768], ['low', 512], ['minimal', 0], ['high', 1024],
     ]) {
@@ -935,6 +662,7 @@ async function main() {
       typeof triangles === 'number' && triangles <= MAX_TRIANGLES;
 
     const report = {
+      seed:42, backend:nativeGL ? 'browser default':'SwiftShader',
       timestamp: new Date().toISOString(),
       url: targetUrl,
       viewport: { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT },
@@ -959,11 +687,7 @@ async function main() {
       logErrors,
       artifacts: [
         '01-title-mobile.png',
-        '02-gameplay-run.png',
-        '03-gameplay-jump.png',
-        '04-gameplay-action.png',
         '05-thumbnail-48px.png',
-        '06-closeup-avatar.png',
         '07-gameover-poster.png',
         ...checkpoints.map((p) => p.pathName),
         'm0-report.json',
@@ -1030,15 +754,14 @@ async function main() {
       cdp.close();
     }
     if (chromeProc && chromeProc.exitCode === null) {
-      chromeProc.kill('SIGTERM');
+      chromeProc.stdio[4].destroy();
+      if (!cdp) chromeProc.kill('SIGTERM');
       await sleep(300);
       if (chromeProc.exitCode === null) {
         chromeProc.kill('SIGKILL');
       }
     }
-    if (server) {
-      await new Promise((resolve) => server.close(resolve));
-    }
+
     try {
       fs.rmSync(userDataDir, { recursive: true, force: true });
     } catch {

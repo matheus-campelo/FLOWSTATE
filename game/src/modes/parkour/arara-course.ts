@@ -4,6 +4,20 @@ export const EDGE = 5.6;
 export const WALL_X = 5.15;
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
+// Metros no referencial da pista, inclusive tampas, aros e postes.
+export const BODY = 0.25;
+export const HURDLE = { cap: 0.02, lip: 0.025, top: 1.045 };
+export const BEAM = { bottom: 1.21, top: 2.235, post: 0.07, halfDepth: 0.11, lip: 0.025 };
+export const SKYLIGHT = { rim: 0.04, reach: 0.6, top: 0.975 };
+export const TANK = { hoop: 0.04, top: 3.88 };
+export const WALL = { start: 64, end: 69, minX: 3.05, open: 79, close: 83.5 };
+export const launches = [
+  { lip: 178.7, left: 0, land: 185, power: 12.3, name: 'Salto alto' },
+  { lip: 280.8, left: 1, land: 292, power: 14.5, name: 'Salto longo' },
+] as const;
+export function launchStart(lip: number, speed: number) {
+  return lip - clamp(speed * 0.12, 1.5, 2.4);
+}
 export function center(s: number): number {
   // Derivada nula nas emendas e uma curva mais forte na praça dos reservatórios.
   return 4 * Math.sin((s * Math.PI) / 90) * (1 - Math.cos((s * Math.PI) / 180));
@@ -49,7 +63,7 @@ export class AraraCourse {
       kind: Roof['kind'] = 'roof',
     ) => this.roofs.push({ from, to, left, right, startY, endY, kind });
     const hazard = (kind: PropKind, s: number, left: number, right: number, depth: number, y = 0) =>
-      this.hazards.push({ kind, s, left, right, depth, y });
+      this.hazards.push({ kind, s, left, right, depth: kind === 'tank' ? right-left : depth, y });
     this.highSide = variant & 1 ? -1 : 1;
     add(0, 53);
     hazard('vault', 21, -1.4, 1.4, 1.6);
@@ -93,7 +107,7 @@ export class AraraCourse {
     let best = -Infinity;
     for (let i = 0; i < this.roofs.length; i++) {
       const r = this.roofs[i]!;
-      if (s < r.from || s >= r.to || x < r.left - 0.12 || x > r.right + 0.12) continue;
+      if (s < r.from || s >= r.to || x < r.left || x > r.right) continue;
       const y = height(r, s);
       if (y <= ceiling && y > best) best = y;
     }

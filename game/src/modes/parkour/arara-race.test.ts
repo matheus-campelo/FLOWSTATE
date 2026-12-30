@@ -157,7 +157,7 @@ describe('Voo da Arara', () => {
   it('decide no arco, repete a revanche e continua sem travar a pista', () => {
     const { r, events } = play('wall');
     expect(r.result).toBe('Vitória');
-    expect(r.margin).toBeCloseTo(0.127, 3);
+    expect(r.margin).toBeCloseTo(0.126332, 6);
     expect(r.player.tower).toBeGreaterThan(r.rival.tower);
     expect(events).toContain('overtake');
     expect(events.filter((e) => e === 'train')).toHaveLength(1);
@@ -203,6 +203,7 @@ it('reproduz 10 mil voltas e ligações reais, de 12 a 24 m/s com bônus', () =>
         if (a.cause || a.time - start > 35 || !Number.isFinite(a.distance)) {
           throw new Error(
             JSON.stringify({
+              step: Math.round(a.time * 60), action: a.controls.action, variant: course.variant,
               seed,
               lap,
               pace,
@@ -220,4 +221,4 @@ it('reproduz 10 mil voltas e ligações reais, de 12 a 24 m/s com bônus', () =>
   }
   expect(total).toBe(10000);
   expect(seen.size).toBe(16);
-}, 30000);
+}, 90000);

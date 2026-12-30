@@ -1,5 +1,5 @@
 import { type Batch, chalk, ink, random, red, sun, teal, type V } from './arara-mesh';
-import { EDGE, height, type Hazard, type Roof } from '../modes/parkour/arara-course';
+import { BEAM, HURDLE, SKYLIGHT, TANK, launches, launchStart, EDGE, height, type Hazard, type Roof } from '../modes/parkour/arara-course';
 
 const terracotta = 0xd6704e;
 
@@ -90,6 +90,20 @@ export function roof(b: Batch, r: Roof) {
       }
     }
   }
+  if (r.kind === 'ramp') {
+    for (const j of launches) {
+      if (j.lip < r.from || j.lip >= r.to) continue;
+      const start = launchStart(j.lip, 24);
+      paint(l,h,start,j.lip,teal,0.045);
+      paint(l,h,launchStart(j.lip,12),j.lip,0x087f81,0.048);
+      for (const a of [start,j.lip - 0.12]) paint(l,h,a,a+0.12,chalk,0.055);
+      for (let x=l+0.4;x<h-0.55;x+=0.96) {
+        for (const side of [-1,1]) b.quad(
+          point(x,j.lip-0.26,0.06),point(x+side*0.37,j.lip-0.94,0.06),
+          point(x+side*0.37,j.lip-1.22,0.06),point(x,j.lip-0.54,0.06),chalk);
+      }
+    }
+  }
   const first = r.from;
   if (first > 0) {
     const deep = r.kind === 'bridge' ? -0.4 : -9;
@@ -129,37 +143,32 @@ export function hazard(b: Batch, h: Hazard) {
   if (h.kind === 'vault') {
     b.box(x, y + 0.37, s, w, 0.74, d, ink);
     b.box(x, y + 0.44, s, w + 0.04, 0.53, d + 0.02, 0x338bb4);
-    b.box(x, y + 0.82, s, w + 0.08, 0.16, d + 0.08, teal);
+    b.box(x, y + 0.82, s, w + 2*SKYLIGHT.rim, 0.16, d + 2*SKYLIGHT.rim, teal);
     for (let i = 0; i < 4; i++)
-      b.box(l + 0.35 + i * 0.7, y + 0.93, s, 0.63, 0.09, d - 0.1, 0x89ebe2);
+      b.box(l + 0.35 + i * 0.7, y + SKYLIGHT.top - 0.045, s, 0.63, 0.09, d - 0.1, 0x89ebe2);
     arrow(b, x, y + 0.41, s - d / 2 - 0.02, 1.15, true);
   } else if (h.kind === 'tank') {
-    b.pole([x, 0, s], [x, 3.4, s], w / 2, 0xf45528, w / 2, 14);
+    b.pole([x, 0, s], [x, 3.4, s], w / 2, 0xf45528, w / 2, 32);
     for (const k of [0.12, 1.7, 3.32])
-      b.pole([x, k - 0.09, s], [x, k + 0.09, s], w / 2 + 0.04, ink, w / 2 + 0.04, 14);
-    b.pole([x, 3.4, s], [x, 3.88, s], w / 2, red, 0.42, 14);
-    b.box(x, 1.55, s - w / 2, w * 0.86, 1.08, 0.22, ink);
-    const dir = x > 0 ? -1 : 1;
-    for (let j = -1; j <= 1; j++)
-      for (const k of [-1, 1]) {
-        const cx = x + j * 0.95,
-          z = s - w / 2 - 0.13;
-        b.quad(
-          [cx + dir * 0.36, 1.55, z],
-          [cx - dir * 0.05, 1.55 + k * 0.43, z],
-          [cx - dir * 0.43, 1.55 + k * 0.43, z],
-          [cx - dir * 0.02, 1.55, z],
-          sun,
-        );
-      }
+      b.pole([x, k - 0.09, s], [x, k + 0.09, s], w / 2 + TANK.hoop, ink, w / 2 + TANK.hoop, 32);
+    b.pole([x, 3.4, s], [x, TANK.top, s], w / 2, red, 0.42, 32);
+    // Sinal pintado no cilindro, sem placa retangular atravessando o caminho.
+    const mark = (angle: number, y: number): V =>
+      [x + Math.sin(angle)*(w/2+0.018), y, s-Math.cos(angle)*(w/2+0.018)];
+    const dir = x>0 ? -1 : 1;
+    for (let j=-2;j<=2;j++) for (const k of [-1,1]) {
+      const a=j*0.4;
+      b.quad(mark(a+dir*0.14,1.38),mark(a,1.38+k*0.36),
+        mark(a-dir*0.14,1.38+k*0.36),mark(a,1.38),sun);
+    }
   } else if (h.kind === 'hurdle') {
     b.box(x, 0.51, s, w, 1.02, d, red);
-    b.box(x, 0.96, s, w + 0.04, 0.17, d + 0.05, ink);
+    b.box(x, HURDLE.top-0.085, s, w + 2*HURDLE.cap, 0.17, d + 2*HURDLE.lip, ink);
     for (let j = x - 1.4; j <= x + 1.4; j += 1.35) arrow(b, j, 0.53, s - d / 2 - 0.02, 1, true);
   } else {
-    for (const xx of [l, r]) b.box(xx, y + 1, s, 0.14, 2, 0.22, ink);
-    b.box(x, y + 1.75, s, w, 0.97, d, h.kind === 'pipe' ? red : 0xd63a61);
-    b.box(x, y + 1.29, s, w, 0.16, d + 0.05, ink);
+    for (const xx of [l, r]) b.box(xx, y + 1, s, 2*BEAM.post, 2, 2*BEAM.halfDepth, ink);
+    b.box(x, y + BEAM.top - 0.485, s, w, 0.97, d, h.kind === 'pipe' ? red : 0xd63a61);
+    b.box(x, y + BEAM.bottom + 0.08, s, w, 0.16, d + 2*BEAM.lip, ink);
     if (h.kind === 'awning')
       for (let i = l; i < r - 0.52; i += 0.85) b.box(i + 0.24, y + 2.24, s, 0.43, 0.07, d, chalk);
     for (let a = l + 0.7; a < r - 0.35; a += 1.4)

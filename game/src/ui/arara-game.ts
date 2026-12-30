@@ -2,7 +2,7 @@ import { AraraInput } from '../core/arara-input';
 import { FixedLoop } from '../core/fixed-loop';
 import type { PerformanceTier } from '../core/contracts';
 import { AraraRace, type Event } from '../modes/parkour/arara-race';
-import { LENGTH, clamp, courseAt } from '../modes/parkour/arara-course';
+import { LENGTH, launches, launchStart, clamp, courseAt } from '../modes/parkour/arara-course';
 import { AraraScene, type DebugPose } from '../render/arara-scene';
 import { SfxSynth } from '../audio';
 import { initMobilePlatform, type PlatformBridge } from '../platform';
@@ -21,6 +21,11 @@ function guidance(race: AraraRace) {
   const course = courseAt(race.seed, a.lap);
   if (course.variant & 2 && s > 98 && s < 114 && a.x * course.highSide > 0) return '↓  Deslize';
   if (s > 110 && s < 130 && a.x * course.highSide < -0.6) return '↑  Salte ou contorne';
+  for (let i=0;i<launches.length;i++) {
+    const j = launches[i]!;
+    if (a.x > j.left && s >= j.lip - 12 && s < j.lip)
+      return s >= launchStart(j.lip,a.speed) ? '↑  Agora!' : '↑  Salte na faixa verde';
+  }
   if (s > 152 && s < 172) return '↓  Deslize ou suba à direita';
   if ((s > 194 && s < 213) || (s > 305 && s < 324)) return 'Desvie do reservatório';
   if (s > 256 && s < 280) return '↑  Salte na borda ou use a rampa';
@@ -249,7 +254,7 @@ export function playArara(root: HTMLElement) {
     input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, race.player.controls);
     input.up(e.pointerId);
   };
-  canvas.onpointercancel = (e) => {
+  canvas.onlostpointercapture = canvas.onpointercancel = (e) => {
     if (input.up(e.pointerId)) race.player.clearInput();
   };
   const handlers = new AbortController();
@@ -414,9 +419,9 @@ export function playArara(root: HTMLElement) {
           else c.target = name === 'swipe_right' ? 4 : -4;
         },
         setQualityTier: (v: PerformanceTier) => scene.quality.setManualTier(v),
-        stepSimulation: (n = 1) => {
+        stepSimulation: (n = 1, render = true) => {
           steps(n);
-          draw();
+          if (render) draw();
         },
         setCameraDebugPose: (pose: DebugPose | null) => {
           scene.debugPose = pose;
