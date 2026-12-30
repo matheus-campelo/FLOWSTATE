@@ -271,35 +271,44 @@ export class AraraScene {
     const motion = this.reduced ? 0 : 1;
     const portrait = clamp((1 - this.cam.aspect) * 2, 0, 1);
     const ease = this.prevTime < 0 ? 1 : 1 - Math.exp(-dt * 10);
-    this.onWall += ((a.motion === 'wall' ? 1 : 0) - this.onWall) * ease;
+    const wallTarget = a.motion === 'wall' ? 1 :
+      a.qte === 'kick' ? clamp(1-(a.time-a.kickTime)*2,0,1) : 0;
+    this.onWall += (wallTarget - this.onWall) * ease;
     const wall = this.onWall;
+    const fork = clamp(Math.min((s-24)/12,(69-s)/12),0,1);
+    const reunion = race.duel && a.distance < LENGTH
+      ? clamp(Math.min((s-82)/9,(120-s)/12, (5-Math.abs(a.distance-race.rival.distance))/2),0,1)
+      : 0;
+    const middle = (a.x+race.rival.x)*0.5;
+    const burst = a.qte === 'kick' && a.time-a.kickTime <= 0.05;
     const start = race.duel ? clamp(1 - a.distance / 40, 0, 1) : 0;
-    this.camX += (-start * 0.9 + a.x * (0.82 + portrait * 0.12) - wall * 3.05 - this.camX) * ease;
-    this.camY += (clamp(a.y, -2.9, 3.6) * 0.62 - this.camY) * ease;
+    const targetX = -start*0.9 + a.x*(0.82+portrait*0.12) - wall*(0.84+0.49*motion);
+    this.camX += (targetX + (middle-targetX)*reunion - this.camX)*ease;
+    this.camY += (clamp(a.y, -2.9, 4.5) * 0.78 - this.camY) * ease;
     const fov =
       55 +
       portrait * 10 +
       clamp(a.speed - 14, 0, 10) * 0.58 * motion +
-      (a.boost > 0 ? 3 : 0) * motion;
+      (wall*9 + fork*4 + reunion*7 + (a.boost > 0 ? 3 : 0) - (burst ? 5:0)) * motion;
     this.cam.fov += (fov - this.cam.fov) * ease;
-    const back = 5.25 + portrait * 1.03 + 0.33 * wall;
+    const back = 5.25 + portrait*1.03 + (wall*2.25 + fork*1.35 + reunion*3.9)*(0.78+motion*0.22);
     const road = center(s);
     this.cam.position.set(
       road + this.camX,
-      3.29 + portrait * 0.47 + this.camY + wall * 0.88 - 0.115 * a.impact * motion,
+      3.29 + portrait * 0.47 + this.camY + wall * 1.34 + fork * 0.88 + reunion*0.71 - 0.115 * a.impact * motion,
       back,
     );
     this.cam.lookAt(
       road +
         (center(s + 10) - road) * 0.55 +
-        a.x * 0.69 +
-        wall * 4.2 -
+        a.x * 0.69 * (1-reunion) + middle*reunion +
+        wall * -0.56 -
         start * 0.5 +
         clamp(a.vx * 0.04, -0.35, 0.35),
-      0.81 + 0.45 * this.camY - wall * 0.6,
+      0.81 + 0.48*this.camY - wall*1.7 - fork*0.5,
       -9.6,
     );
-    this.cam.rotateZ((wall * 0.067 - a.vx * 0.0028) * motion);
+    this.cam.rotateZ((wall*0.09-a.vx*0.004 + (burst ? 0.035:0)) * motion);
     if (this.debugPose) {
       this.cam.position.fromArray(this.debugPose.position);
       this.cam.lookAt(...this.debugPose.lookAt);
@@ -360,7 +369,7 @@ export class AraraScene {
       const underneath =
         s > 87 &&
         s < 113 &&
-        a.x > 1.38 &&
+        a.x > 0.65 &&
         (a.y < 0 || (s >= 106 && this.bridge.material === this.cutaway));
       this.bridge.material = underneath ? this.cutaway : this.material;
     }
@@ -389,18 +398,29 @@ export class AraraScene {
         );
         person.rotation.y = Math.atan2(s - z, 7);
       }
-    const burst = a.boost > 0 || (race.result !== '' && a.distance < 385);
+    const spray = a.vaultStyle || a.qte === 'kick' || a.motion === 'wall';
+    const burst = spray || a.boost > 0 || (race.result !== '' && a.distance < 385);
     this.confetti.visible = burst && !this.reduced;
     if (this.confetti.visible) {
-      this.confetti.count = Math.min(56, quality.particleBudget);
+      this.confetti.count = Math.min(spray ? 18 : 40, quality.particleBudget);
       for (let i = 0; i < this.confetti.count; i++) {
         const t = (a.time * 1.8 + i * 0.618) % 1;
-        this.scratch.position.set(
+        if (spray) {
+          const wall = a.motion==='wall';
+          const span = wall || a.vaultStyle ? 0.27 : 1.18;
+          this.scratch.position.set(center(s)+a.x+(wall?0.36:(i%2 ? 1:-1)*span*(0.4+t)),
+            a.y-s*SLOPE + 0.2+0.22*(i%4)-t*0.59,-s+t*2.4);
+          this.scratch.scale.set(0.82,1+t*3,0.8);
+          this.scratch.rotation.set(-1.35,0,0.13*Math.sin(i));
+        } else {
+          this.scratch.scale.set(1,1,1);
+          this.scratch.position.set(
           center(s) + a.x + (i % 2 ? 1 : -1) * (0.38 + t * ((i % 4) + 1)),
           a.y - s * SLOPE + 0.1 + Math.sin(t * Math.PI) * ((i % 5) + 1) * 0.58,
           -s + t * 3.2 - 0.7,
         );
         this.scratch.rotation.set(t * 12, i, t * 8);
+        }
         this.scratch.updateMatrix();
         this.confetti.setMatrixAt(i, this.scratch.matrix);
       }

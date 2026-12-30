@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { type Batch, chalk, ink, random, red, sun, teal, SLOPE, type V } from './arara-mesh';
-import { center } from '../modes/parkour/arara-course';
+import { center, WALL } from '../modes/parkour/arara-course';
 
 const paints = [0xff9659, 0xffcc58, 0x38c5cb, 0xfb7968, 0xffe2aa, 0x68b4e4, 0xf78d50, 0xffe6bf];
 const flags = [teal, red, 0xffb800, 0xff4394, chalk, 0x388ef2];
@@ -82,7 +82,7 @@ export function street(b: Batch, start: number) {
       const n = (start / 30) * 4 + i,
         z = start + i * 7.5 + 3.75;
       const market = k < 0 && z > 55 && z < 94;
-      const scenic = (k > 0 && z > 46 && z < 102) || (n % 6 < 2 && !market);
+      const scenic = (k < 0 && z > 92 && z < 118) || (k > 0 && z > 46 && z < 113) || (n % 6 < 2 && !market);
       const edge = scenic ? 9.3 : 6.4 + rng() * 1.4;
       const x = k * (edge + 3);
       const y = scenic ? -3 - rng() * 5 : market ? 5 : 1 + rng() * 7;
@@ -164,6 +164,24 @@ export function street(b: Batch, start: number) {
 
 // Trilhos e pilares deixam o vazio legível por baixo da ponte do mercado.
 export function viaduct(b: Batch) {
+  // Penas alongadas na direção do impulso. A última termina no limite da janela.
+  for(let j=0;j<5;j++) {
+    const s=WALL.open + j*(WALL.close-WALL.open)/5;
+    const wing: V=[5.59,1.55,s], tip: V=[5.59,3.7-j*0.26,s+0.88];
+    b.quad(wing,[5.59,1.9,s+0.7],tip,[5.59,3.25-j*0.26,s+0.22],j%2===0?sun:chalk);
+  }
+  for (const sign of [-1,1]) {
+    const x=5.56;
+    b.quad([x,5.6,81],[x,4.3,81+sign*1.3],[x,3.76,81+sign*1.3],[x,5.06,81],chalk);
+  }
+  for(let i=0;i<3;i++){
+    const z=71+i*4;
+    b.box(-6.18,-1.26,z,1.1,0.65,2.5,0xce652d);
+    for(let j=0;j<6;j++){
+      const s=z-0.94+j*0.38;
+      b.pole([-6.12,-0.91,s],[-6.12,-0.65,s],0.22,j%2?sun:0xe65428,0.14,6);
+    }
+  }
   b.box(0, -6.9, 79, 72, 0.9, 3.2, 0xcc7958);
   for (let k = -3; k <= 3; k++) b.box(k * 9, -12, 79, 1.5, 11, 2.4, 0xad6951);
   for (const z of [78, 80]) b.box(0, -6.38, z, 72, 0.18, 0.13, ink);
@@ -180,7 +198,7 @@ export function train(b: Batch) {
 }
 
 export function tower(b: Batch, s: number, k: number) {
-  const x = 7.56 * k;
+  const x = (s===106 ? 6.95 : 7.56) * k;
   b.box(x, -4.56, s, 4.8, 9, 5, 0xee905c);
   for (const a of [-1, 1])
     for (const m of [-1, 1]) {
@@ -192,6 +210,11 @@ export function tower(b: Batch, s: number, k: number) {
   for (const y of [4, 5.1, 7.4, 8.32]) b.pole([x, y, s], [x, y + 0.11, s], 2.31, ink, 2.31, 16);
   b.pole([x, 8.45, s], [x, 9.55, s], 2.48, 0xd74127, 0.22, 16);
   b.pole([x, 9.54, s], [x, 10.7, s], 0.055, ink);
+  if(s===106) {
+    b.quad([x,10.7,s],[x+2,10.32,s],[x+1.1,10.14,s],[x,9.86,s],teal);
+    for(const side of [-1,1]) b.quad([x,5.42,s-2.29],[x+side*0.95,6.85,s-2.29],
+      [x+side*0.44,6.85,s-2.29],[x,6.13,s-2.29],ink);
+  }
 }
 
 export function pennants(b: Batch, s: number) {

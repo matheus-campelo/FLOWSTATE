@@ -113,6 +113,7 @@ export class AraraAthlete {
   private readonly shoes: T.Group[] = [];
   private readonly arms: T.Group[] = [];
   private readonly forearms: T.Group[] = [];
+  private readonly tips: T.Group[] = [];
   private readonly tails: T.Group[] = [];
   private readonly strokes: T.Mesh[] = [];
   readonly shadow = new T.Mesh(new T.CircleGeometry(1, 20), contactShadow());
@@ -147,6 +148,7 @@ export class AraraAthlete {
     const accent = rival ? lime : mint;
     const p = new Part();
     p.oval(pants, 0, 0, 0, 0.214, 0.16, 0.151);
+    p.sleeve(pants, 0, 0.01, 0, 0.204, 0.194, 0.155);
     p.sleeve(skin, 0, 0.21, 0, 0.16, 0.145, 0.39);
     p.oval(shirt, 0, 0.397, 0, 0.254, 0.248, 0.164);
     p.sleeve(shirt, 0, 0.31, 0, 0.232, 0.161, rival ? 0.15 : 0.42);
@@ -246,12 +248,18 @@ export class AraraAthlete {
             0.057,
           );
         }
-      else tail.shape(new T.BoxGeometry(), mint, 0, -0.177, 0, 0.046, 0.354, 0.016);
+      else tail.shape(new T.BoxGeometry(), mint, 0, -0.09, 0, 0.046, 0.18, 0.016);
       this.tails.push(
         rival
           ? this.join(this.head, tail, k * 0.066, 0.334, 0.198)
-          : this.join(this.torso, tail, k * 0.14, 0.26, 0.216),
+          : this.join(this.torso, tail, k * 0.125, 0.274, 0.212),
       );
+      if (!rival) {
+        const tip = new Part();
+        tip.shape(new T.BoxGeometry(), mint, 0,-0.088,0,0.044,0.18,0.014);
+        tip.shape(new T.BoxGeometry(), chalk, 0,-0.146,0,0.045,0.025,0.016);
+        this.tips.push(this.join(this.tails[this.tails.length-1]!,tip,0,-0.178));
+      }
     }
     this.shadow.rotation.x = -Math.PI / 2 - Math.atan(SLOPE);
   }
@@ -262,6 +270,11 @@ export class AraraAthlete {
     const wall = a.motion === 'wall',
       air = a.motion === 'jump',
       vault = a.motion === 'vault';
+    const vaulting = a.vaultStyle && vault;
+    const spinning = a.qte === 'kick';
+    const flight = clamp((a.time-a.kickTime)/0.86,0,1);
+    const arc = spinning ? Math.sin(Math.PI*flight) : 0;
+    const tuck = a.roll > 0 ? Math.sin(Math.PI*a.roll/0.42) : 0;
     const slide = clamp(a.slide * 12, 0, 1);
     this.material.opacity = fade;
     for (let i = 0; i < this.strokes.length; i++) this.strokes[i]!.visible = outline && fade > 0.9;
@@ -270,30 +283,32 @@ export class AraraAthlete {
       y = a.y - s * SLOPE;
     this.root.position.set(x, y, -s);
     const facing = Math.atan((center(s + 2) - road) / 2 + a.vx / a.speed);
-    this.root.rotation.y = -facing;
+    this.root.rotation.y = -facing + (spinning ? Math.PI*2*flight : 0);
     const lean = wall ? 0.94 : clamp(-a.vx * 0.045, -0.42, 0.42);
     this.hips.position.set(
-      wall ? -0.38 : 0,
-      0.89 - 0.05 * wave * wave - slide * 0.678 - 0.22 * a.impact,
+      wall ? -0.28 : 0,
+      0.89 - 0.05 * wave * wave - slide * 0.678 - 0.22 * a.impact
+        - (vaulting ? 0.34 : vault ? 0.20 : 0) - 0.3*tuck,
       0,
     );
-    this.hips.rotation.set(slide * 0.56, 0.137 * wave, lean);
+    this.hips.rotation.set(slide * 0.56 + (a.roll>0 ? 2*Math.PI*a.roll/0.42 : 0),
+      0.137 * wave, lean + 0.76*arc);
     this.torso.rotation.set(
-      air ? -0.19 : slide ? 0.47 : -0.34 - a.impact * 0.44 - a.stumble,
-      -wave * 0.37,
+      tuck ? -1.04*tuck : vaulting ? -1.27 : vault ? -0.92 : air ? -0.19 - arc*0.6 : slide ? 0.47 : -0.34 - a.impact * 0.44 - a.stumble,
+      vault ? 0.18 : -wave * 0.37,
       -lean * 0.23,
     );
-    this.head.rotation.set(slide ? -0.8 : 0.27, wave * 0.12 - facing * 0.25, -lean * 0.33);
+    this.head.rotation.set(tuck ? -0.84 : vault ? 0.78 : slide ? -0.8 : 0.27, wave * 0.12 - facing * 0.25, -lean * 0.33);
     for (let i = 0; i < 2; i++) {
       const k = i * 2 - 1,
         w = wave * k;
       const stride = w * 0.99 + 0.19;
       this.legs[i]!.rotation.set(
-        slide ? 1.15 + i * 0.43 : vault || air ? (i === 0 ? 1.52 : -0.3) : stride + a.impact * 0.53,
+        tuck ? 2.3*tuck : vaulting ? 1.66 + k*0.42 : spinning ? (i===0?1.83:0.44-arc) : slide ? 1.15 + i * 0.43 : vault || air ? (i === 0 ? 1.52 : -0.3) : stride + a.impact * 0.53,
         0,
-        wall ? 0.52 * k : k * 0.064,
+        wall ? 0.31 * k : vaulting ? k*0.72 : k*(0.064+arc*0.44),
       );
-      this.calves[i]!.rotation.x = slide
+      this.calves[i]!.rotation.x = tuck ? -2.43*tuck : slide
         ? -0.2
         : vault
           ? -1.6
@@ -302,12 +317,14 @@ export class AraraAthlete {
             : -0.25 - 1.59 * Math.max(0, -Math.cos(cycle) * k) - a.impact;
       this.shoes[i]!.rotation.x = slide ? -1 : 0.11 - 0.6 * Math.max(0, -w);
       this.arms[i]!.rotation.set(
-        slide ? -0.88 : vault ? 0.34 : air ? k * 0.74 : -w * 1.14 - 0.37,
+        tuck ? 1.67 : slide ? -0.88 : vaulting ? 1.15 : vault ? 0.85 : air ? k * 0.74 : -w * 1.14 - 0.37,
         0,
-        wall && i === 1 ? 0.66 : k * (air ? 1.09 : 0.24 + Math.abs(w) * 0.18),
+        wall && i === 1 ? 1.37 : k * (spinning ? 1.46 : air ? 1.09 : 0.24 + Math.abs(w) * 0.18),
       );
       this.forearms[i]!.rotation.x = air ? 0.32 : slide ? 0.29 : vault ? 0.08 : 1.32 - 0.35 * w;
-      this.tails[i]!.rotation.set(-1.38 + 0.26 * w, 0, k * 0.36 + wave * 0.22);
+      this.tails[i]!.rotation.set(-1.14 + 0.28*w + 0.18*arc, 0, k*0.23 + wave*0.13);
+      if (!this.rival) this.tips[i]!.rotation.set(0.28+0.52*Math.sin(cycle-0.85)*k,
+        0.13*w,0.42*Math.cos(cycle)*k);
     }
     this.shadow.visible = Number.isFinite(a.floor) && !wall;
     if (this.shadow.visible) {

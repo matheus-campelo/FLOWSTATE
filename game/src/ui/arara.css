@@ -571,3 +571,35 @@
     bottom: 1%;
   }
 }
+.arara .flow {
+  position: absolute;
+  top: calc(max(17px, env(safe-area-inset-top)) + 54px);
+  left: max(17px, env(safe-area-inset-left));
+  right: 12px;
+  display: flex;
+  gap: 6px;
+  font: var(--display);
+  font-size: clamp(11px, 3.25vw, 16px);
+}
+.flow b, #risk {
+  background: #091336ef;
+  color: var(--cyan);
+  border-radius: 4px;
+  padding: 5px 9px;
+  transform: skew(-8deg);
+}
+#risk { color: var(--night); background: var(--gold); }
+#risk:empty { display:none; }
+#hint.wing {
+  background: var(--gold);
+  color: var(--night);
+  box-shadow: 0 4px var(--night);
+  font: var(--display);
+  font-size: 23px;
+}
+#flash { top: max(18%, calc(env(safe-area-inset-top) + 112px)); }
+@media(max-height: 570px) {
+  #hint { bottom: 5%; font-size: 12px; }
+  #speed { display:none; }
+}
+#hint.choice { font-size: clamp(11px, 3.65vw, 16px); }

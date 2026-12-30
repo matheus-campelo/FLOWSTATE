@@ -14,10 +14,16 @@ type Screen = 'title' | 'playing' | 'paused' | 'gameover' | 'settings' | 'help';
 function guidance(race: AraraRace) {
   const a = race.player,
     s = a.local;
-  if (a.distance < 31) return '←  Mova para os lados  →';
-  if (a.distance < 58) return 'Rampa à direita  →';
-  if (a.motion === 'wall') return s >= 77 ? '↑  Salte agora!' : 'Prepare o salto';
-  if (s > 62 && s < 78 && a.x < -1.1) return '↓  Deslize';
+  if (s < 8) return '←  Arraste para guiar  →';
+  if (s < 19.56 && Math.abs(a.x) <= 1.44) return '↑  Na faixa da claraboia';
+  if (s >= 23 && s < 53) return '← Mercado seguro   •   Arrisque na arara →';
+  if (a.qte === 'miss') return 'Marquise à frente';
+  if (a.qte === 'open') return '↑  AGORA';
+  if (a.qte === 'aim') return 'Prepare o salto na asa';
+  if (a.qte === 'kick' && a.rollPrepared) return 'Rolamento preparado';
+  if (a.rollingIn) return '↓  Role no pouso';
+  if (a.qte === 'kick') return 'Prepare o rolamento';
+  if (s > 59 && s < 78 && a.x < -1.1) return '↓  Deslize sob o toldo';
   const course = courseAt(race.seed, a.lap);
   if (course.variant & 2 && s > 98 && s < 114 && a.x * course.highSide > 0) return '↓  Deslize';
   if (s > 110 && s < 130 && a.x * course.highSide < -0.6) return '↑  Salte ou contorne';
@@ -51,7 +57,8 @@ export function playArara(root: HTMLElement) {
   const hint = get('#hint'),
     flash = get('#flash'),
     fill = get('#fill'),
-    speed = get('#speed');
+    speed = get('#speed'),
+    bank = get('#bank'), risk = get('#risk');
   const audio = get<HTMLInputElement>('#audio'),
     buzz = get<HTMLInputElement>('#buzz');
   const reduced = get<HTMLInputElement>('#reduced');
@@ -79,12 +86,20 @@ export function playArara(root: HTMLElement) {
   };
   const signal = (event: Event) => {
     switch (event) {
+      case 'cue':
+        break;
+      case 'break':
+        message('Sequência perdida',0.75);
+        break;
+      case 'kick':
+        platform?.haptics.trigger('medium');
+        break;
       case 'wall':
         sfx.play('wall_run_start');
         sfx.play('wall_run_loop');
         break;
       case 'boost':
-        message(race.player.lastMove.toUpperCase() + ' +FLOW');
+        message('+' + race.player.lastBank + ' FLOW GARANTIDO');
         sfx.play('flow_orb');
         platform?.haptics.trigger('success');
         break;
@@ -110,7 +125,7 @@ export function playArara(root: HTMLElement) {
         platform?.haptics.trigger('success');
         break;
       case 'stumble':
-        message('TROPEÇO', 0.6);
+        message(race.player.qte === 'recovered' ? 'MARQUISE • RETOME' : 'TROPEÇO', 0.75);
         sfx.play('stumble');
         break;
       case 'death':
@@ -171,7 +186,7 @@ export function playArara(root: HTMLElement) {
         Math.floor(a.distance) +
         ' m</b><b>' +
         a.flow +
-        ' Flow</b><b>Recorde ' +
+        ' Flow</b><b>Melhor combo ' + a.best + '</b><b>Recorde ' +
         record +
         ' m</b>';
     }
@@ -188,7 +203,7 @@ export function playArara(root: HTMLElement) {
     sfx.play('ui_tap');
     race = new AraraRace(seed, duel, signal);
     until = 0;
-    oldMeter = -1;
+    oldMeter = oldBank = oldRisk = -1;
     oldLead = -999;
     flash.textContent = '';
     scene.reset();
@@ -259,6 +274,11 @@ export function playArara(root: HTMLElement) {
   };
   const handlers = new AbortController();
   const opts = { signal: handlers.signal };
+  // Um toque iniciado na pista não pode virar clique em um botão que
+  // apareceu sob o dedo depois do blur. O jogo usa Pointer Events.
+  canvas.addEventListener('touchstart', (event) => {
+    if (event.cancelable) event.preventDefault();
+  }, { ...opts, passive: false });
   window.addEventListener(
     'keydown',
     (e) => {
@@ -330,6 +350,7 @@ export function playArara(root: HTMLElement) {
       /* web sem plugins nativos */
     });
 
+  let oldBank = -1, oldRisk = -1;
   let oldMeter = -1,
     oldSpeed = -1,
     oldLead = -999,
@@ -362,10 +383,20 @@ export function playArara(root: HTMLElement) {
         ? (delta > 0 ? '+' : '') + (delta / 10).toFixed(1).replace('.', ',') + ' m'
         : '';
     }
+    if (a.flow !== oldBank) {
+      bank.textContent = a.flow + ' FLOW';
+      oldBank = a.flow;
+    }
+    if (a.pending !== oldRisk) {
+      oldRisk = a.pending;
+      risk.textContent = a.pending ? a.lastMove + ' ×' + a.multiplier + '   •   ' + a.pending + ' em risco' : '';
+    }
     const h = guidance(race);
     if (oldHint !== h) {
       oldHint = h;
       hint.textContent = h;
+      hint.classList.toggle('wing',a.qte === 'open');
+      hint.classList.toggle('choice',a.local >= 23 && a.local < 53);
     }
     if (a.time >= until && flash.textContent) flash.textContent = '';
   }
@@ -402,7 +433,9 @@ export function playArara(root: HTMLElement) {
             y: a.y,
             speedMps: a.speed,
             locomotion: a.motion,
-            score: a.flow,
+            score: a.flow, risk: a.pending, multiplier:a.multiplier, best:a.best, move:a.lastMove,
+            target:a.controls.target, qte:a.qte, roll:a.roll, time:a.time, seed:race.seed, duel:race.duel,
+            tower:a.tower, rivalTower:race.rival.tower, finish:a.finish,
             opponent: race.rival.distance,
             result: race.result,
             margin: race.margin,
@@ -427,12 +460,7 @@ export function playArara(root: HTMLElement) {
           scene.debugPose = pose;
           draw();
         },
-        forceState: (v: string) => {
-          if (v === 'gameover') {
-            race.player.die('Queda entre os telhados');
-            show('gameover');
-          }
-        },
+
       },
     });
   show('title');

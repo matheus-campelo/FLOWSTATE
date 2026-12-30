@@ -9,14 +9,8 @@
  *   Acrescente --native-gl para usar o backend local do navegador.
  *
  * Artefatos salvos em `game/qa-artifacts/`:
- *   - 01-title-mobile.png
- *   - 02-gameplay-run.png
- *   - 03-gameplay-jump.png
- *   - 04-gameplay-action.png
- *   - 05-thumbnail-48px.png
- *   - 06-closeup-avatar.png
- *   - 07-gameover-poster.png
- *   - m0-report.json
+ *   - capturas de toques e câmeras de referência, m0-report.json, render-timing.json
+ *   - M0_REPORT separa pastas. --baseline e --stage-a com os bundles anteriores.
  */
 
 import { spawn } from 'node:child_process';
@@ -529,6 +523,11 @@ async function main() {
       if (!(drawCalls > 0 && drawCalls <= MAX_DRAW_CALLS &&
           triangles > 0 && triangles <= MAX_TRIANGLES))
         throw new Error('Render fora do orçamento em ' + pathName + ' ' + drawCalls + ' / ' + triangles);
+      if(final) {
+        const hud=await run("return [document.getElementById('bank').textContent,document.getElementById('risk').textContent]");
+        const pending=snapshot.risk ? snapshot.move+' ×'+snapshot.multiplier+'   •   '+snapshot.risk+' em risco' : '';
+        check(hud[0]===snapshot.score+' FLOW' && hud[1]===pending,'HUD divergente em '+pathName);
+      }
       checkpoints.push({pathName, drawCalls, triangles, snapshot});
       console.log(pathName, snapshot.distanceMeters.toFixed(2),snapshot.locomotion,snapshot.score);
       writePngFromBase64(path.join(ARTIFACTS_DIR, pathName), await capturePngBase64(cdp));
@@ -554,15 +553,22 @@ async function main() {
     if(final) await drag(0,-68);
     await at(21);
     await capture('02-vault.png');
+    if(final) await fixed('close-vault.png',[3.65,1.45,0.35],[0.21,1.36,0],59);
     await at(37);
     await capture('09-bifurcacao.png');
+    await fixed('fixed-escolha.png',[1.45,4.1,6.4],[2,0.5,-9.6]);
     await touch('touchStart',130,620);
     await touch('touchMove',260,620);
+    await at(55);
+    await capture('09-rotas.png');
     await at(72);
     await capture('10-mural.png');
+    if(final) await fixed('close-parede.png',[3.45,2.34,2.4],[6.35,2.87,0],50);
+    await fixed('fixed-mural.png',[4.5,6.4,7.5],[4.9,0.4,-9.6],75);
     const wall = await at(81);
     check(wall.locomotion === 'wall','Entrada no mural por toque');
     await capture('10-asa.png');
+    if(final) check(wall.qte === 'open' && wall.risk === 300,'Janela ausente');
     await touch('touchMove',260,525);
     await touch('touchEnd');
     const jump = await at(86);
@@ -570,14 +576,22 @@ async function main() {
     await capture('11-voo.png');
     await at(91);
     if(final) await drag(0,65);
-    const land = await at(96);
-    check(land.score>0,'Pouso sem Flow');
+    await at(96);
     await capture('11-reencontro.png');
+    await fixed('fixed-torre.png',[0.6,4.9,9.6],[0.7,1.25,-9.6],72);
+    const land = await at(98);
+    check(land.score === (final ? 1200 : 450),'Pouso sem Flow ' + JSON.stringify(land));
+    if(final) {
+      await capture('11-rolamento.png');
+      await at(101);
+      await fixed('close-rolamento.png',[3.85,1.25,2.35],[1.2,0.73,0],53);
+    }
+    const prePause=await run('return d.getSnapshot()');
     await run("document.getElementById('pause').click()");
     const paused = await step(60);
-    check(JSON.stringify(paused)===JSON.stringify(land),'O duelo avançou na pausa');
+    check(paused.distanceMeters===prePause.distanceMeters && paused.opponent===prePause.opponent &&
+      paused.score===land.score,'O duelo avançou na pausa');
     await run("document.getElementById('resume').click()");
-    await at(98);
     await drag(-58);
     await at(156);
     await drag(84);
@@ -603,6 +617,8 @@ async function main() {
     if(final) await drag(0,-70);
     await at(36);
     await drag(-85);
+    await at(69);
+    await capture('14-toldo.png');
     await at(75);
     await drag(0,74);
     await at(78.5);
@@ -645,6 +661,87 @@ async function main() {
     if (graphics.at(-1).textures > graphics[0].textures)
       throw new Error('Texturas acumuladas ao alternar a qualidade');
 
+
+    const integration = { gestures: [] };
+    if (final) {
+      // Eventos nativos com timestamps explícitos. A simulação congelada só
+      // consome o gesto depois do último evento, inclusive pointerup.
+      for (const duration of [80,200]) for (const sign of [-1,1]) {
+        await run('d.startRun(42)');
+        const start = Date.now()/1000 - 0.25;
+        for (let i=0; i<=10; i++) await cdp.send('Input.dispatchTouchEvent', {
+          type:i ? 'touchMove' : 'touchStart', timestamp:start+i*duration/10000,
+          touchPoints:[{id:1,x:100+i*6,y:500+sign*i*4}],
+        });
+        await touch('touchEnd');
+        const a = await step(1);
+        integration.gestures.push({duration,sign,action:a.locomotion,x:a.target});
+        check(Math.abs(a.target - 720/390)<0.001 && a.locomotion===(sign===-1?'jump':'slide'),
+          'Diagonal não chegou ao jogo '+JSON.stringify(integration));
+      }
+      await run("d.startRun(42); document.querySelector('canvas').addEventListener('pointerdown',e=>window.lastId=e.pointerId,{once:true})");
+      await touch('touchStart',100,500);
+      await run("document.querySelector('canvas').dispatchEvent(new PointerEvent('pointerup',{pointerId:window.lastId,clientX:160,clientY:460}))");
+      await touch('touchEnd');
+      check((await step(1)).locomotion==='jump','Perdeu gesto no pointerup');
+      await run('d.startRun(42)');
+      await touch('touchStart',100,500);
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:100,y:500,id:1},{x:280,y:600,id:2}]});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:100,y:500,id:1},{x:205,y:510,id:2}]});
+      const single = await step(1);
+      check(single.locomotion==='run' && single.target===0,'Segundo dedo assumiu o controle');
+      await touch('touchCancel');
+      await touch('touchStart',100,500);
+      await touch('touchMove',160,450);
+      await touch('touchCancel');
+      check((await step(1)).locomotion==='run','Swipe cancelado foi consumido');
+      // Retorno ao app exige retomada expressa. Segundos na tela de pausa
+      // não pertencem à janela, ao boost ou ao cronômetro da rival.
+      await run(`const click=id=>document.getElementById(id).click();
+        click('pause'); click('home'); click('duel');
+        if(document.getElementById('audio').checked) click('sound');
+        click('gear'); if(!document.getElementById('reduced').checked) click('reduced');
+        click('close'); d.startRun(42)`);
+      check(await run("return document.getElementById('reduced').checked && !document.getElementById('audio').checked"),
+        'Preferências não alteradas');
+      await at(18); await drag(0,-68); await at(36); await drag(130);
+      const open = await at(81);
+      await capture('18-reduzido.png');
+      await touch('touchStart',115,600);
+      await run("window.dispatchEvent(new Event('blur'))");
+      await touch('touchEnd');
+      const stopped = await step(180);
+      check(await run("return d.getState()==='paused'") && open.qte==='open' && stopped.qte==='open' &&
+        open.time===stopped.time && open.opponent===stopped.opponent && open.risk===stopped.risk &&
+        open.score===stopped.score,'Pausa alterou a disputa '+JSON.stringify({open,stopped,state:await run('return d.getState()')}));
+      await run("document.getElementById('resume').click()");
+      await drag(0,-70);
+      const kicked=await at(86);
+      check(kicked.qte==='kick' && kicked.risk===840,'Gesto após retomada');
+      await at(91); await drag(0,65);
+      const landed=await at(100);
+      check(landed.score===1200 && !landed.risk,'Crédito após retomada');
+      integration.resume={open,stopped,kicked,landed};
+      await cdp.send('Page.navigate', {url:'http://localhost/'});
+      const until = Date.now()+45000;
+      let button;
+      do {
+        await sleep(100);
+        button=await run(`const b=document.getElementById('start');
+          if(d || !b || !b.offsetWidth) return null;
+          const r=b.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]`);
+      } while (!button && Date.now()<until);
+      check(button,'Rota padrão não iniciou');
+      await touch('touchStart',...button);
+      await touch('touchEnd');
+      do {
+        await sleep(100);
+        integration.publicMeters=await run("return parseInt(document.getElementById('meters').textContent,10)||0");
+      } while (integration.publicMeters<1 && Date.now()<until);
+      check(integration.publicMeters>0,'Toque em Correr não iniciou a corrida');
+      await save('19-padrao.png');
+    }
+
     const drawCalls = finalMetrics.drawCalls;
     const triangles = finalMetrics.triangles;
     const coldStartMs = finalMetrics.coldStartMs ?? titleMetrics.coldStartMs;
@@ -674,14 +771,15 @@ async function main() {
       metrics: {
         drawCalls,
         triangles,
-        fpsAvg: finalMetrics.fpsAvg,
-        frameMsP95: finalMetrics.frameMsP95,
+        fpsAvg: null,
+        frameMsP95: null,
         heapUsedMb: finalMetrics.heapUsedMb,
         currentTier: finalMetrics.currentTier,
       },
       snapshot: finalMetrics.snapshot,
       checkpoints,
       graphics,
+      integration,
       consoleErrors,
       exceptions,
       logErrors,
@@ -689,6 +787,7 @@ async function main() {
         '01-title-mobile.png',
         '05-thumbnail-48px.png',
         '07-gameover-poster.png',
+        ...(final ? ['19-padrao.png'] : []),
         ...checkpoints.map((p) => p.pathName),
         'm0-report.json',
       ],
@@ -716,8 +815,7 @@ async function main() {
     console.log(
       `Triangles:  ${triangles ?? 'N/A'} (budget <= ${MAX_TRIANGLES})`,
     );
-    console.log(`FPS avg:    ${finalMetrics.fpsAvg ?? 'N/A'}`);
-    console.log(`Frame p95:  ${finalMetrics.frameMsP95 ?? 'N/A'} ms`);
+    console.log('Tempo de quadro medido separadamente com --timing.');
     console.log(`Heap used:  ${finalMetrics.heapUsedMb ?? 'N/A'} MB`);
     console.log(
       `Errors:     console=${consoleErrors.length}, exceptions=${exceptions.length}, log=${logErrors.length}`,

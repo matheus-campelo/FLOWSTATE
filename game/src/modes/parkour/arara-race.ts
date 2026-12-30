@@ -11,6 +11,9 @@ export type Event =
   | 'vault'
   | 'slide'
   | 'wall'
+  | 'cue'
+  | 'kick'
+  | 'break'
   | 'boost'
   | 'stumble'
   | 'death'
@@ -49,6 +52,56 @@ export class Athlete {
   cause = '';
   lastMove = '';
   flow = 0;
+  pending = 0;
+  links = 0;
+  best = 0;
+  lastBank = 0;
+  bankTime = -10;
+  expires = 0;
+  roll = 0;
+  vaultStyle = false;
+  qte: 'idle' | 'aim' | 'open' | 'kick' | 'miss' | 'recovered' | 'landed' = 'idle';
+  kickTime = -10;
+  private strikes = 0;
+  private vaultRequest = false;
+  private rollReady = false;
+  private kickReady = false;
+  private market = false;
+
+  get multiplier() { return Math.max(1,this.links); }
+  get rollPrepared() { return this.rollReady; }
+  get rollingIn() {
+    return this.qte === 'kick' && this.vy < 0 && this.y <= 4.65;
+  }
+  private link(id: number, name: string, points: number) {
+    if (this.strikes & id) return;
+    this.strikes |= id;
+    this.links++;
+    this.pending += points * this.links;
+    this.lastMove = name;
+    this.expires = this.time + 5.5;
+  }
+  private breakChain() {
+    if (!this.pending) return;
+    this.pending = this.links = 0;
+    this.lastMove = '';
+    this.signal('break');
+  }
+  private bank(amount: number, seconds: number) {
+    if (!this.pending) return;
+    this.lastBank = this.pending;
+    this.best = Math.max(this.best,this.pending);
+    this.flow += this.pending;
+    this.bankTime = this.time;
+    this.pending = this.links = 0;
+    this.impulse(amount,seconds);
+    this.signal('boost');
+  }
+  private impulse(amount: number, seconds: number) {
+    if (this.boost > amount) return;
+    this.boost = amount;
+    this.boostLeft = seconds;
+  }
   finish = 0;
   tower = 0;
   private buffered: Action = '';
@@ -77,16 +130,13 @@ export class Athlete {
     return this.motion === 'run' || this.motion === 'slide';
   }
 
-  private reward(amount: number, seconds: number, move: string) {
-    this.flow += Math.round(amount * seconds * 100);
-    if (this.boost > amount) return;
-    this.boost = amount;
-    this.boostLeft = seconds;
-    this.lastMove = move;
-    this.signal('boost');
+  private landRamp(index: number) {
+    this.link(1 << (8+index),launches[index]!.name,450);
+    this.bank(2.5,1.8);
   }
 
   private miss() {
+    this.breakChain();
     this.stumble = 0.5;
     this.boost = -2;
     this.boostLeft = 1;
@@ -95,6 +145,7 @@ export class Athlete {
   }
 
   die(reason: string) {
+    this.breakChain();
     this.cause = reason;
     this.motion = 'fall';
     this.signal('death');
@@ -134,20 +185,43 @@ export class Athlete {
 
     if (this.motion === 'wall') {
       this.wallTime += DT;
-      if (
-        this.buffered === 'jump' ||
-        this.buffered === 'slide' ||
-        this.local >= WALL.close
-      ) {
-        const launched = this.buffered === 'jump';
-        this.vx = launched ? -4 : -1;
-        input.target = launched ? clamp(input.target - 1.05, 2.55, 3.9) : 4.25;
-        this.jump(launched ? profile.jumpVelocityMps : -7, launched ? 1 : -1);
+      const s = this.local;
+      if (this.buffered && !this.kickReady && this.qte !== 'miss') {
+        if (this.buffered === 'jump' && s < WALL.close &&
+            (WALL.open-s) / this.speed <= profile.inputBufferSec) this.kickReady = true;
+        else this.qte = 'miss';
+      }
+      this.buffered = '';
+      if (this.kickReady && s >= WALL.open && s < WALL.close) {
+        this.qte = 'kick';
+        this.kickTime = this.time;
+        this.vx = -4;
+        input.target = clamp(input.target-1.05,2.55,3.9);
+        this.link(4, 'Voo da Arara', 180);
+        // A cadeia completa acelera no impulso. O crédito continua em risco.
+        if (this.links >= 3) this.impulse(3.4,0.8);
+        this.jump(profile.jumpVelocityMps, 1);
+        this.signal('kick');
+      } else if (s >= WALL.close) {
+        this.qte = 'miss';
+        this.breakChain();
+        this.vx = -1;
+        input.target = 4.25;
+        this.jump(-7,-1);
       } else {
         this.x += (WALL_X - this.x) * 0.34;
         this.y += (2.35 - this.y) * 0.15;
         return;
       }
+    }
+    if (this.qte === 'miss') {
+      this.buffered = '';
+      input.target = 4.25;
+      input.axis = 0;
+    }
+    if (this.qte === 'kick') {
+      if (this.buffered === 'slide' && this.rollingIn) this.rollReady = true;
+      this.buffered = '';
     }
     const limit = EDGE - 0.35;
     if (input.axis) input.target = clamp(this.x + input.axis * 2, -limit, limit);
@@ -157,6 +231,11 @@ export class Athlete {
     this.x = clamp(this.x + this.vx * DT, -limit, limit);
     if (input.axis) input.target = this.x;
 
+    if (this.buffered === 'jump' && this.grounded && Math.abs(this.x) <= 1.44 &&
+        this.local >= 17 && this.local < 19.56) {
+      this.vaultRequest = true;
+      this.buffered = '';
+    }
     if (this.buffered === 'jump' && (this.grounded || this.air <= profile.coyoteTimeSec || this.motion === 'vault')) {
       if (this.grounded) {
         for (let i = 0; i < launches.length; i++) {
@@ -166,6 +245,10 @@ export class Athlete {
             return;
           }
         }
+      }
+      if (this.motion === 'vault') {
+        this.vaultStyle = false;
+        this.breakChain();
       }
       this.jump(profile.jumpVelocityMps);
     }
@@ -179,18 +262,25 @@ export class Athlete {
     }
   }
 
-  private vertical(course: AraraCourse, before: number, s: number) {
-    this.floor = course.floor(this.x, s, this.y + 0.19);
+  private vertical(course: AraraCourse, before: number, s: number, ceiling: number) {
+    this.floor = course.floor(this.x, s, ceiling);
     if (!this.wallUsed && s >= WALL.start && s < Math.min(WALL.end, 65 + this.speed*0.2)
         && this.x >= WALL.minX && this.y >= 0.72 && this.y < 3 && this.vy <= 3) {
       this.wallUsed = true;
+      this.qte = 'aim';
+      this.buffered = '';
+      this.link(2, 'Parede', 100);
+      this.signal('cue');
       this.motion = 'wall';
       this.wallTime = 0;
       this.vx = this.vy = 0;
       this.slide = 0;
       this.signal('wall');
     }
-    if (this.motion === 'wall') return;
+    if (this.motion === 'wall') {
+      if (this.qte === 'aim' && s >= WALL.open) this.qte = 'open';
+      return;
+    }
     if (this.grounded) {
       for (let i=0;i<launches.length;i++) {
         const ramp = launches[i]!;
@@ -200,7 +290,11 @@ export class Athlete {
     if (this.motion === 'vault') {
       this.vault -= this.speed * DT;
       this.y = this.floor + Math.max(0, 1.18 * Math.sin(Math.PI * this.vault / 3.6));
-      if (this.vault <= 0) { this.motion = 'run'; this.air = 0; }
+      if (this.vault <= 0) {
+        this.motion = 'run';
+        this.vaultStyle = false;
+        this.air = 0;
+      }
       return;
     }
     if (this.grounded && this.floor >= this.y - 0.16) {
@@ -221,11 +315,25 @@ export class Athlete {
       this.y = this.floor;
       this.motion = 'run';
       this.signal('land');
-      if (this.bonus === 1 && this.x >= 2.15 && s >= 89 && this.y >= 0)
-        this.reward(2.5, 1.8, 'Voo da Arara');
-      if (this.bonus === 2 && this.x > 0) this.reward(2.5, 1.8, launches[0].name);
-      if (this.bonus === 3 && this.x >= 1 && s >= 292) this.reward(2.5, 1.8, launches[1].name);
-      if (this.bonus === -1 || (s > 65 && s < 106 && this.y < -2)) this.miss();
+      if (this.bonus === 1) {
+        if (this.x >= 2.15 && s >= 89 && this.y >= 0 && s < 106) {
+          this.qte = 'landed';
+          if (this.rollReady) {
+            this.roll = 0.42;
+            this.link(8, 'Rolamento', 90);
+          }
+          this.bank(this.rollReady ? 3 : 2.5,1.8);
+        } else {
+          this.qte = 'recovered';
+          this.breakChain();
+        }
+      }
+      if (this.bonus === 2 && this.x > 0) this.landRamp(0);
+      if (this.bonus === 3 && this.x >= 1 && s >= 292) this.landRamp(1);
+      if (this.bonus === -1 || (s > 65 && s < 106 && this.y < -2 && this.qte !== 'recovered')) {
+        this.qte = 'recovered';
+        this.miss();
+      }
       this.bonus = 0;
     }
     if (this.y < -5) this.die('Queda entre os telhados');
@@ -258,8 +366,12 @@ export class Athlete {
         const front = h.s - half - SKYLIGHT.rim;
         if (s < front - SKYLIGHT.reach) continue;
         this.crossed |= bit;
+        const requested = this.vaultRequest;
+        this.vaultRequest = false;
         if (s <= front && this.grounded && Math.abs(this.y-h.y)<0.1 &&
             this.x >= h.left-SKYLIGHT.rim && this.x <= h.right+SKYLIGHT.rim) {
+          this.vaultStyle = requested && h.s === 21;
+          if (this.vaultStyle) this.link(1,'Speed vault',100);
           this.vault = 3.6;
           this.motion = 'vault';
           this.air = 1;
@@ -291,10 +403,22 @@ export class Athlete {
             this.crossed |= bit;
             this.contact(inside < 0.12, 'Deslize sob o cano', market);
           } else {
-            if (this.motion === 'slide' && inside > BODY + BEAM.post) this.sliding |= bit;
+            if (this.motion === 'slide' && inside > BODY + BEAM.post && !(this.sliding & bit)) {
+              this.sliding |= bit;
+              if (market) {
+                this.market = true;
+                this.link(16,'Mercado',120);
+              }
+            }
             if (dz >= face && this.sliding & bit && this.motion === 'slide' && inside > BODY+BEAM.post) {
               this.crossed |= bit;
-              this.reward(1.5, 1.5, 'Rasteira');
+              if (market) {
+                this.market = false;
+                this.bank(1.5,1.5);
+              } else {
+                this.link(h.s===115 ? 32 : 64,'Rasteira',225);
+                this.bank(1.5,1.5);
+              }
             }
           }
         }
@@ -306,6 +430,12 @@ export class Athlete {
   step(course: AraraCourse, paceMps?: number) {
     if (this.cause) return;
     const before = this.local;
+    this.roll = Math.max(0, this.roll - DT);
+    if (this.pending && (this.time > this.expires ||
+        (before > 80 && this.market) || (before >= 86 && this.qte === 'idle'))) {
+      this.market = false;
+      this.breakChain();
+    }
     this.impact = Math.max(0, this.impact - DT * 5);
     this.stumble = Math.max(0, this.stumble - DT);
     if ((this.boostLeft -= DT) <= 0) this.boost = 0;
@@ -318,19 +448,25 @@ export class Athlete {
     );
     this.speed = Math.min(profile.maxSpeedMps, (paceMps ?? pace.targetSpeedMps) + this.boost);
     this.steer();
+    // Resolver no corte de destino. Em rampas ascendentes, usar o corte
+    // anterior pode liberar X um passo antes de alcançar a laje lateral.
+    const section = (this.distance + this.speed * DT) % LENGTH;
+    // O degrau tolerado é medido no instante de cruzamento. Reserve a
+    // subida longitudinal de até 16% que ainda cabe neste mesmo passo.
+    const ceiling = this.y + 0.19 + (this.grounded ? this.speed * DT * 0.16 : 0);
     // Travar apenas o avanço lateral contra a face da rampa. Quem já
     // corre sob a passarela continua apoiado na superfície inferior.
     if (
       this.x !== previousX &&
       this.motion !== 'wall' &&
-      course.floor(this.x, before, this.y + 0.19) === -Infinity &&
-      course.floor(this.x, before, Infinity) > this.y + 0.19
+      course.floor(this.x, section, ceiling) === -Infinity &&
+      course.floor(this.x, section, Infinity) > ceiling
     ) {
       // Deslize até a face sem sobrepor pisos nem cancelar a inércia.
       let lo = previousX, hi = this.x;
       for (let i=0;i<8;i++) {
         const mid = (lo+hi)*0.5;
-        if (course.floor(mid,before,this.y+0.19) > -Infinity) lo=mid;
+        if (course.floor(mid,section,ceiling) > -Infinity) lo=mid;
         else hi=mid;
       }
       this.x = lo;
@@ -342,10 +478,12 @@ export class Athlete {
       if (!this.finish) this.finish = this.time + (LENGTH - before) / this.speed;
       this.lastLap = this.lap;
       this.crossed = this.sliding = 0;
-      this.wallUsed = false;
+      this.wallUsed = this.vaultRequest = this.rollReady = this.kickReady = this.market = false;
+      this.strikes = 0;
+      this.qte = 'idle';
     }
     this.time += DT;
-    this.vertical(course, before, this.local);
+    this.vertical(course, before, this.local, ceiling);
     if (!this.cause) this.collisions(course, before, this.local, previousX, previousY);
   }
 }
@@ -408,7 +546,7 @@ export class AraraRace {
       this.signal('train');
     }
     if (!this.result && this.duel) {
-      if (b.distance > a.distance + 0.35) this.behind = true;
+      if (b.distance > a.distance + 0.05) this.behind = true;
       if (this.behind && a.distance > b.distance + 0.35) {
         this.behind = false;
         this.signal('overtake');

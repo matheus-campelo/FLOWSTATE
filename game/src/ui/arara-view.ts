@@ -39,6 +39,7 @@ export const view = `
     <div class="progress"><div><span id="meters"></span><span id="lead"></span></div><div class="bar"><i id="fill"></i><b id="opponent"></b></div></div>
     <button class="circle" id="pause" aria-label="Pausar">${icon('pause')}</button>
     <div id="flash" aria-live="polite"></div><div id="hint"></div>
+    <div class="flow"><b id="bank"></b><span id="risk"></span></div>
     <div id="speed"></div>
   </div>
   <div class="shade" hidden>
@@ -49,9 +50,9 @@ export const view = `
       <div class="panel" id="instructions">
         <p id="rules"></p>
         <div><b>← →</b> Arraste para os lados</div>
-        <div><b>↑</b> Salte ou saia da parede</div>
-        <div><b>↓</b> Deslize ou desça no ar</div>
-        <p>Leve o atleta à rampa com setas à direita. Na parede, puxe para cima ao ver o bico da arara para ganhar velocidade.</p>
+        <div><b>↑</b> Salte na faixa ou na asa</div>
+        <div><b>↓</b> Deslize ou role no pouso</div>
+        <p>Comece com ↑ na claraboia. À esquerda, passe debaixo do toldo. À direita, suba na parede e salte quando a asa indicar ↑. Role perto da ponte com ↓. O Flow em risco só fica garantido na saída ou no pouso.</p>
         <small>Teclado · Setas ou WASD · Espaço salta · P pausa</small>
       </div>
       <div class="panel" id="prefs">

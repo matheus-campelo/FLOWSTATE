@@ -36,10 +36,10 @@ export function roof(b: Batch, r: Roof) {
     const net = r.kind === 'awning' && r.from === 65;
     if (net) {
       // A rede de resgate deixa passar a vista para o viaduto.
-      paint(l, l + 0.25, a, z, teal);
+      paint(l, l + 0.08, a, z, teal);
       paint(h - 0.25, h, a, z, teal);
-      for (let x = l + 0.15; x < h - 0.04; x += 0.42) paint(x, x + 0.04, a, z, ink);
-      for (let t = a; t < z; t += 0.46) paint(l, h, t, t + 0.05, sun);
+      for (let x = l + 0.15; x < h - 0.04; x += 0.89) paint(x, x + 0.021, a, z, ink);
+      for (let t = a; t < z; t += 1) paint(l, h, t, t + 0.023, 0x396e8a);
     } else paint(l, h, a, z, tint, 0);
     for (const side of [l, h]) {
       b.quad(
@@ -104,9 +104,41 @@ export function roof(b: Batch, r: Roof) {
       }
     }
   }
+  // Duas pinceladas contínuas, com símbolos distintos, até a torre.
+  const trail = (from:number,to:number,x0:number,x1:number,color:number) => {
+    const line = (t:number):V => {
+      const u=(t-from)/(to-from);
+      return point(x0+(x1-x0)*u*u*(3-2*u),t,0.032);
+    };
+    for(let t=from;t<to;t+=1) {
+      const p=line(t), q=line(t+1);
+      const w=0.24+0.07*Math.sin(t*1.3);
+      b.quad(p,[p[0]+w,p[1],t],[q[0]+w,q[1],t+1],q,color);
+      if (t%4) b.quad([p[0]-0.09,p[1],t],[p[0]-0.05,p[1],t],
+        [q[0]-0.05,q[1],t+1],[q[0]-0.09,q[1],t+1],color);
+      if (t%5 === 1) {
+        for (const side of [-1,1])
+          b.quad(point(p[0]+0.12,t+0.9,0.04),point(p[0]+side*0.59,t+0.18,0.04),
+            point(p[0]+side*0.59,t-0.11,0.04),point(p[0]+0.12,t+0.52,0.04),color);
+      }
+    }
+  };
+  const berry = 0xc01a51;
+  if(r.from===0) {
+    paint(-1.42,1.42,17,19.56,0x087f81);
+    for(let t=17;t<19;t+=0.75) paint(-1.42,1.42,t,t+0.1,chalk,0.022);
+    trail(23,53,-0.38,-2.7,berry);
+    trail(23,53,0.1,3.95,0x009d95);
+  }
+  if(r.kind==='market') trail(r.from,r.to,-2.7,r.to===106?0: -2.7,berry);
+  if(r.from===89) {
+    trail(89,106,3.8,2.6,teal);
+    for(let t=89;t<91;t+=0.52) paint(l,h,t,t+0.25,teal,0.024);
+  }
+  if(r.from===106) { trail(106,119,2.6,0.9,teal); trail(106,119,0,0.9,berry); }
   const first = r.from;
   if (first > 0) {
-    const deep = r.kind === 'bridge' ? -0.4 : -9;
+    const deep = r.kind === 'bridge' || r.kind === 'awning' || r.kind === 'market' ? -0.4 : -9;
     b.quad(
       point(l, first),
       point(h, first),
@@ -167,10 +199,26 @@ export function hazard(b: Batch, h: Hazard) {
     for (let j = x - 1.4; j <= x + 1.4; j += 1.35) arrow(b, j, 0.53, s - d / 2 - 0.02, 1, true);
   } else {
     for (const xx of [l, r]) b.box(xx, y + 1, s, 2*BEAM.post, 2, 2*BEAM.halfDepth, ink);
-    b.box(x, y + BEAM.top - 0.485, s, w, 0.97, d, h.kind === 'pipe' ? red : 0xd63a61);
+    if (h.kind === 'awning') {
+      const front=s-d/2-BEAM.lip, peak=y+BEAM.top, low=y+BEAM.bottom;
+      b.box(x,low+0.05,front+0.12,w,0.10,0.22,ink);
+      b.box(x,peak-0.06,s,w,0.12,0.14,ink);
+      for (let i=0;i<9;i++){
+        const a=l+i*w/9, z=a+w/9;
+        const stripe=i%2 ? 0xffe6a0 : 0xd81955;
+        for(const side of [-1,1]){
+          const edge=s+side*(d/2+BEAM.lip);
+          b.quad([a,peak,s],[z,peak,s],[z,low+0.36,edge],[a,low+0.36,edge],stripe);
+          b.quad([a,low+0.36,edge],[z,low+0.36,edge],[z,low+0.11,edge],[a,low+0.11,edge],stripe,0.86);
+          b.quad([a,low+0.11,edge],[z,low+0.11,edge],[(z+a)/2,low,edge],[(z+a)/2,low,edge],stripe);
+        }
+      }
+      for (const xx of [l,r]) b.box(xx,y+0.55,s,0.14,1.1,0.22,0xffae39);
+      for(let n=0;n<3;n++) arrow(b,l+0.76+n*1.45,y+1.64,front-0.07,0.8,false);
+      return;
+    }
+    b.box(x, y + BEAM.top - 0.485, s, w, 0.97, d, red);
     b.box(x, y + BEAM.bottom + 0.08, s, w, 0.16, d + 2*BEAM.lip, ink);
-    if (h.kind === 'awning')
-      for (let i = l; i < r - 0.52; i += 0.85) b.box(i + 0.24, y + 2.24, s, 0.43, 0.07, d, chalk);
     for (let a = l + 0.7; a < r - 0.35; a += 1.4)
       arrow(b, a, y + 1.77, s - d / 2 - 0.02, 1.1, false);
   }

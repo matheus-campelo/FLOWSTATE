@@ -69,11 +69,11 @@ export class AraraCourse {
     hazard('vault', 21, -1.4, 1.4, 1.6);
     add(53, 65, -EDGE, 1.45, 0, -1.6, 'market');
     add(53, 65, 1.45, EDGE, 0, 1.35, 'ramp');
-    add(65, 92, -EDGE, 1.45, -1.6, -1.6, 'market');
-    add(65, 92, 1.45, EDGE, -3.1, -3.1, 'awning');
+    add(65, 92, -EDGE, 0.65, -1.6, -1.6, 'market');
+    add(65, 92, 0.65, EDGE, -3.1, -3.1, 'awning');
     hazard('awning', 79, -EDGE, -1.1, 1.7, -1.6);
-    add(92, 106, -EDGE, 1.45, -1.6, 0, 'market');
-    add(92, 106, 1.45, EDGE, -3.1, 0, 'awning');
+    add(92, 106, -EDGE, 0.65, -1.6, 0, 'market');
+    add(92, 106, 0.65, EDGE, -3.1, 0, 'awning');
     add(89, 106, 2.15, EDGE, 0.7, 0, 'bridge');
     add(106, 131);
     add(131, 136, ...this.sideBounds(this.highSide, -0.8), 0, 0, 'bridge');
