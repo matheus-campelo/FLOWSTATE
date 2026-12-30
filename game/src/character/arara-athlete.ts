@@ -8,7 +8,7 @@ import {
 } from '../render/surface-maps';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Athlete } from '../modes/parkour/arara-race';
-import { center, clamp } from '../modes/parkour/arara-course';
+import { center, clamp, SKYLIGHT } from '../modes/parkour/arara-course';
 import { SLOPE, ink, chalk, sun } from '../render/arara-mesh';
 
 // Escultura de cada segmento em coordenadas locais. Soldar por articulação
@@ -271,6 +271,11 @@ export class AraraAthlete {
       air = a.motion === 'jump',
       vault = a.motion === 'vault';
     const vaulting = a.vaultStyle && vault;
+    // Antecipação, apoio e extensão. Os braços avançam antes dos pés
+    // e voltam para trás enquanto o corpo cruza o vidro.
+    const travel = vault ? a.vaultTravel : 0;
+    const support = vault ? clamp((2.95 - travel)/1.3,0,1) : 0;
+    const reach = vault ? clamp(1.05 - travel*0.85,-1.15,1.05) : 0;
     const spinning = a.qte === 'kick';
     const flight = clamp((a.time-a.kickTime)/0.86,0,1);
     const arc = spinning ? Math.sin(Math.PI*flight) : 0;
@@ -286,16 +291,16 @@ export class AraraAthlete {
     this.root.rotation.y = -facing + (spinning ? Math.PI*2*flight : 0);
     const lean = wall ? 0.94 : clamp(-a.vx * 0.045, -0.42, 0.42);
     this.hips.position.set(
-      wall ? -0.28 : 0,
-      0.89 - 0.05 * wave * wave - slide * 0.678 - 0.22 * a.impact
-        - (vaulting ? 0.34 : vault ? 0.20 : 0) - 0.3*tuck,
+      wall ? -0.29 - 0.24 * Math.pow(Math.max(0,Math.cos(cycle+0.34)), 2) - 0.06 * Math.pow(Math.max(0,-Math.cos(cycle+0.52)),4) : 0,
+      vault ? Math.max(0.56,SKYLIGHT.top - 0.024 - 0.038*reach + 0.64 * Math.cos(reach) - (a.y-a.floor))*support + 0.73*(1-support)
+        : 0.89 - 0.05 * wave * wave - slide * 0.678 - 0.22 * a.impact - 0.3*tuck,
       0,
     );
     this.hips.rotation.set(slide * 0.56 + (a.roll>0 ? 2*Math.PI*a.roll/0.42 : 0),
       0.137 * wave, lean + 0.76*arc);
     this.torso.rotation.set(
-      tuck ? -1.04*tuck : vaulting ? -1.27 : vault ? -0.92 : air ? -0.19 - arc*0.6 : slide ? 0.47 : -0.34 - a.impact * 0.44 - a.stumble,
-      vault ? 0.18 : -wave * 0.37,
+      tuck ? -1.04*tuck : vault ? -1.48 + 0.6*(1-support) : air ? -0.19 - arc*0.6 : slide ? 0.47 : -0.34 - a.impact * 0.44 - a.stumble,
+      vault ? 0 : -wave * 0.37,
       -lean * 0.23,
     );
     this.head.rotation.set(tuck ? -0.84 : vault ? 0.78 : slide ? -0.8 : 0.27, wave * 0.12 - facing * 0.25, -lean * 0.33);
@@ -304,7 +309,7 @@ export class AraraAthlete {
         w = wave * k;
       const stride = w * 0.99 + 0.19;
       this.legs[i]!.rotation.set(
-        tuck ? 2.3*tuck : vaulting ? 1.66 + k*0.42 : spinning ? (i===0?1.83:0.44-arc) : slide ? 1.15 + i * 0.43 : vault || air ? (i === 0 ? 1.52 : -0.3) : stride + a.impact * 0.53,
+        tuck ? 2.3*tuck : vaulting ? 2.12 + k*0.26 + 0.48*Math.max(0,1-travel) : vault ? 2.04+k*0.22 + 0.48*Math.max(0,1-travel) : spinning ? (i===0?1.83:0.44-arc) : slide ? 1.15 + i * 0.43 : air ? (i === 0 ? 1.52 : -0.3) : stride + a.impact * 0.53,
         0,
         wall ? 0.31 * k : vaulting ? k*0.72 : k*(0.064+arc*0.44),
       );
@@ -317,11 +322,11 @@ export class AraraAthlete {
             : -0.25 - 1.59 * Math.max(0, -Math.cos(cycle) * k) - a.impact;
       this.shoes[i]!.rotation.x = slide ? -1 : 0.11 - 0.6 * Math.max(0, -w);
       this.arms[i]!.rotation.set(
-        tuck ? 1.67 : slide ? -0.88 : vaulting ? 1.15 : vault ? 0.85 : air ? k * 0.74 : -w * 1.14 - 0.37,
+        tuck ? 1.67 : slide ? -0.88 : vault ? 1.48+reach : air ? k * 0.74 : -w * 1.14 - 0.37,
         0,
-        wall && i === 1 ? 1.37 : k * (spinning ? 1.46 : air ? 1.09 : 0.24 + Math.abs(w) * 0.18),
+        vault ? k * 0.16 : wall && i === 1 ? 1.37 : k * (spinning ? 1.46 : air ? 1.09 : 0.24 + Math.abs(w) * 0.18),
       );
-      this.forearms[i]!.rotation.x = air ? 0.32 : slide ? 0.29 : vault ? 0.08 : 1.32 - 0.35 * w;
+      this.forearms[i]!.rotation.x = air ? 0.32 : slide ? 0.29 : vault ? 0.02 : 1.32 - 0.35 * w;
       this.tails[i]!.rotation.set(-1.14 + 0.28*w + 0.18*arc, 0, k*0.23 + wave*0.13);
       if (!this.rival) this.tips[i]!.rotation.set(0.28+0.52*Math.sin(cycle-0.85)*k,
         0.13*w,0.42*Math.cos(cycle)*k);

@@ -1,5 +1,6 @@
-import { type Batch, chalk, ink, random, red, sun, teal, type V } from './arara-mesh';
-import { BEAM, HURDLE, SKYLIGHT, TANK, launches, launchStart, EDGE, height, type Hazard, type Roof } from '../modes/parkour/arara-course';
+import type { BufferAttribute, InterleavedBufferAttribute } from 'three';
+import { type Batch, SLOPE, chalk, ink, random, red, sun, teal, type V } from './arara-mesh';
+import { center, BEAM, HURDLE, SKYLIGHT, TANK, launches, launchStart, EDGE, height, type Hazard, type Roof } from '../modes/parkour/arara-course';
 
 const terracotta = 0xd6704e;
 
@@ -13,6 +14,22 @@ function arrow(b: Batch, x: number, y: number, s: number, w: number, up: boolean
       [x, y + sign * 0.04, s],
       chalk,
     );
+  }
+}
+
+// O primeiro quad do lote de cada rampa é a faixa. Só seus dois vértices
+// de entrada se movem. Mantém o mesmo material e a mesma chamada de desenho.
+class LaunchMark {
+  private last = -1;
+  constructor(private readonly ramp: Roof, readonly lip: number) {}
+  update(position: BufferAttribute | InterleavedBufferAttribute, speed: number) {
+    const s = launchStart(this.lip, speed);
+    if (s === this.last) return;
+    this.last = s;
+    const x = center(s), y = height(this.ramp, s) + 0.045 - s*SLOPE;
+    position.setXYZ(0, x + this.ramp.left, y, -s);
+    position.setXYZ(1, x + this.ramp.right, y, -s);
+    position.needsUpdate = true;
   }
 }
 
@@ -31,6 +48,14 @@ export function roof(b: Batch, r: Roof) {
   const point = (x: number, s: number, offset = 0): V => [x, height(r, s) + offset, s];
   const paint = (x0: number, x1: number, a: number, z: number, c: number, o = 0.012) =>
     b.quad(point(x0, a, o), point(x1, a, o), point(x1, z, o), point(x0, z, o), c);
+  let mark: LaunchMark | undefined;
+  if (r.kind === 'ramp') {
+    for (const j of launches) {
+      if (j.lip < r.from || j.lip >= r.to) continue;
+      mark = new LaunchMark(r,j.lip);
+      paint(l,h,launchStart(j.lip,12),j.lip,0x087f81,0.045);
+    }
+  }
   for (let a = r.from; a < r.to; a += 2) {
     const z = Math.min(a + 2, r.to);
     const net = r.kind === 'awning' && r.from === 65;
@@ -93,10 +118,7 @@ export function roof(b: Batch, r: Roof) {
   if (r.kind === 'ramp') {
     for (const j of launches) {
       if (j.lip < r.from || j.lip >= r.to) continue;
-      const start = launchStart(j.lip, 24);
-      paint(l,h,start,j.lip,teal,0.045);
-      paint(l,h,launchStart(j.lip,12),j.lip,0x087f81,0.048);
-      for (const a of [start,j.lip - 0.12]) paint(l,h,a,a+0.12,chalk,0.055);
+      paint(l,h,j.lip-0.12,j.lip,chalk,0.055);
       for (let x=l+0.4;x<h-0.55;x+=0.96) {
         for (const side of [-1,1]) b.quad(
           point(x,j.lip-0.26,0.06),point(x+side*0.37,j.lip-0.94,0.06),
@@ -166,6 +188,7 @@ export function roof(b: Batch, r: Roof) {
         chalk,
       );
   }
+  return mark;
 }
 
 export function hazard(b: Batch, h: Hazard) {

@@ -1,6 +1,6 @@
 import { DifficultyCurve } from '../../core/difficulty-curve';
 import { PARKOUR_PROFILE as profile } from './parkour-profile';
-import { BEAM, BODY, HURDLE, SKYLIGHT, TANK, WALL, launches, launchStart, EDGE, LENGTH, WALL_X, clamp, courseAt, type AraraCourse } from './arara-course';
+import { BEAM, BODY, HURDLE, SKYLIGHT, TANK, WALL, launches, inLaunch, EDGE, LENGTH, WALL_X, clamp, courseAt, type AraraCourse } from './arara-course';
 
 import { FIXED_TIMESTEP_SEC as DT } from '../../core/contracts';
 export type Motion = 'run' | 'jump' | 'slide' | 'wall' | 'vault' | 'fall';
@@ -69,6 +69,7 @@ export class Athlete {
   private market = false;
 
   get multiplier() { return Math.max(1,this.links); }
+  get vaultTravel() { return 3.6 - this.vault; }
   get rollPrepared() { return this.rollReady; }
   get rollingIn() {
     return this.qte === 'kick' && this.vy < 0 && this.y <= 4.65;
@@ -240,8 +241,9 @@ export class Athlete {
       if (this.grounded) {
         for (let i = 0; i < launches.length; i++) {
           const ramp = launches[i]!;
-          if (this.x > ramp.left && this.local >= launchStart(ramp.lip, this.speed) && this.local < ramp.lip) {
-            this.launch(i, true);
+          if (this.x > ramp.left && inLaunch(this.local, ramp.lip, profile.maxSpeedMps)) {
+            // Um pouco antes da tinta, preservar a decolagem sem premiar.
+            this.launch(i, inLaunch(this.local, ramp.lip, this.speed));
             return;
           }
         }
@@ -278,7 +280,8 @@ export class Athlete {
       this.signal('wall');
     }
     if (this.motion === 'wall') {
-      if (this.qte === 'aim' && s >= WALL.open) this.qte = 'open';
+      if (s >= WALL.close) this.qte = 'miss';
+      else if (this.qte === 'aim' && s >= WALL.open) this.qte = 'open';
       return;
     }
     if (this.grounded) {
@@ -328,8 +331,8 @@ export class Athlete {
           this.breakChain();
         }
       }
-      if (this.bonus === 2 && this.x > 0) this.landRamp(0);
-      if (this.bonus === 3 && this.x >= 1 && s >= 292) this.landRamp(1);
+      if (this.bonus === 2 && this.x > launches[0].left && s >= launches[0].land) this.landRamp(0);
+      if (this.bonus === 3 && this.x > launches[1].left && s >= launches[1].land) this.landRamp(1);
       if (this.bonus === -1 || (s > 65 && s < 106 && this.y < -2 && this.qte !== 'recovered')) {
         this.qte = 'recovered';
         this.miss();
@@ -430,6 +433,7 @@ export class Athlete {
   step(course: AraraCourse, paceMps?: number) {
     if (this.cause) return;
     const before = this.local;
+    if (before >= 106 && this.qte === 'recovered') this.qte = 'idle';
     this.roll = Math.max(0, this.roll - DT);
     if (this.pending && (this.time > this.expires ||
         (before > 80 && this.market) || (before >= 86 && this.qte === 'idle'))) {

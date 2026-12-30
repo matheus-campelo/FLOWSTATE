@@ -47,6 +47,7 @@ export class AraraScene {
   private readonly player = new AraraAthlete(this.maps);
   private readonly rival = new AraraAthlete(this.maps, true);
   private readonly sectors: Sector[] = [];
+  private readonly marks: {mesh: T.Mesh; mark: NonNullable<ReturnType<typeof roof>>}[] = [];
   private readonly sky: T.Texture;
   private readonly train: T.Mesh;
   private readonly people = new T.Group();
@@ -192,8 +193,9 @@ export class AraraScene {
         const mask = r.from === 131 ? 1 : 0;
         if (!mask && k) continue;
         const b = new Batch();
-        roof(b, r);
+        const mark = roof(b, r);
         const mesh = b.mesh(this.material);
+        if (mark) this.marks.push({mark,mesh});
         if (r.kind === 'bridge' && r.from === 89) this.bridge = mesh;
         this.add(r.from, r.to, mesh, mask, k);
       }
@@ -425,6 +427,10 @@ export class AraraScene {
         this.confetti.setMatrixAt(i, this.scratch.matrix);
       }
       this.confetti.instanceMatrix.needsUpdate = true;
+    }
+    for (let i=0; i<this.marks.length; i++) {
+      const item = this.marks[i]!;
+      if (item.mesh.visible) item.mark.update(item.mesh.geometry.getAttribute('position'),a.speed);
     }
     this.pipeline.render(center(s), -s * SLOPE, -s);
     const info = this.renderer.info.render;

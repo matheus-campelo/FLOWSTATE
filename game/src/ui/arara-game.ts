@@ -2,7 +2,8 @@ import { AraraInput } from '../core/arara-input';
 import { FixedLoop } from '../core/fixed-loop';
 import type { PerformanceTier } from '../core/contracts';
 import { AraraRace, type Event } from '../modes/parkour/arara-race';
-import { LENGTH, launches, launchStart, clamp, courseAt } from '../modes/parkour/arara-course';
+import { guidance } from './arara-guidance';
+import { LENGTH, clamp } from '../modes/parkour/arara-course';
 import { AraraScene, type DebugPose } from '../render/arara-scene';
 import { SfxSynth } from '../audio';
 import { initMobilePlatform, type PlatformBridge } from '../platform';
@@ -10,35 +11,6 @@ import { view, icon } from './arara-view';
 import './arara.css';
 
 type Screen = 'title' | 'playing' | 'paused' | 'gameover' | 'settings' | 'help';
-
-function guidance(race: AraraRace) {
-  const a = race.player,
-    s = a.local;
-  if (s < 8) return '←  Arraste para guiar  →';
-  if (s < 19.56 && Math.abs(a.x) <= 1.44) return '↑  Na faixa da claraboia';
-  if (s >= 23 && s < 53) return '← Mercado seguro   •   Arrisque na arara →';
-  if (a.qte === 'miss') return 'Marquise à frente';
-  if (a.qte === 'open') return '↑  AGORA';
-  if (a.qte === 'aim') return 'Prepare o salto na asa';
-  if (a.qte === 'kick' && a.rollPrepared) return 'Rolamento preparado';
-  if (a.rollingIn) return '↓  Role no pouso';
-  if (a.qte === 'kick') return 'Prepare o rolamento';
-  if (s > 59 && s < 78 && a.x < -1.1) return '↓  Deslize sob o toldo';
-  const course = courseAt(race.seed, a.lap);
-  if (course.variant & 2 && s > 98 && s < 114 && a.x * course.highSide > 0) return '↓  Deslize';
-  if (s > 110 && s < 130 && a.x * course.highSide < -0.6) return '↑  Salte ou contorne';
-  for (let i=0;i<launches.length;i++) {
-    const j = launches[i]!;
-    if (a.x > j.left && s >= j.lip - 12 && s < j.lip)
-      return s >= launchStart(j.lip,a.speed) ? '↑  Agora!' : '↑  Salte na faixa verde';
-  }
-  if (s > 152 && s < 172) return '↓  Deslize ou suba à direita';
-  if ((s > 194 && s < 213) || (s > 305 && s < 324)) return 'Desvie do reservatório';
-  if (s > 256 && s < 280) return '↑  Salte na borda ou use a rampa';
-  if (s > 288 && s < 297 && a.x < 1) return '↑  Salte de novo';
-  if (a.distance > 391 && a.distance < 422) return 'Continue correndo!';
-  return '';
-}
 
 export function playArara(root: HTMLElement) {
   root.className = 'arara';

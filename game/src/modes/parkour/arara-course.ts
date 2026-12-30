@@ -18,6 +18,11 @@ export const launches = [
 export function launchStart(lip: number, speed: number) {
   return lip - clamp(speed * 0.12, 1.5, 2.4);
 }
+// A borda pintada usa Float32. Na segunda rampa, meia unidade da
+// última casa representa cerca de 15 micrômetros.
+export function inLaunch(s: number, lip: number, speed: number) {
+  return s >= launchStart(lip, speed) - 0.00002 && s < lip;
+}
 export function center(s: number): number {
   // Derivada nula nas emendas e uma curva mais forte na praça dos reservatórios.
   return 4 * Math.sin((s * Math.PI) / 90) * (1 - Math.cos((s * Math.PI) / 180));

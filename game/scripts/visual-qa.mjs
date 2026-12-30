@@ -551,9 +551,10 @@ async function main() {
     await fixed('06-closeup-avatar.png',[1.9,1.55,3.05],[0,1.08,0],46);
     await at(18);
     if(final) await drag(0,-68);
+    if(final) { await at(20.3); await fixed('close-vault.png',[3.90,1.44,0.41],[0.21,1.36,0],58); }
     await at(21);
     await capture('02-vault.png');
-    if(final) await fixed('close-vault.png',[3.65,1.45,0.35],[0.21,1.36,0],59);
+
     await at(37);
     await capture('09-bifurcacao.png');
     await fixed('fixed-escolha.png',[1.45,4.1,6.4],[2,0.5,-9.6]);
@@ -584,7 +585,7 @@ async function main() {
     if(final) {
       await capture('11-rolamento.png');
       await at(101);
-      await fixed('close-rolamento.png',[3.85,1.25,2.35],[1.2,0.73,0],53);
+      await fixed('close-rolamento.png',[4.05,1.32,2.8],[0.45,0.73,0],55);
     }
     const prePause=await run('return d.getSnapshot()');
     await run("document.getElementById('pause').click()");
