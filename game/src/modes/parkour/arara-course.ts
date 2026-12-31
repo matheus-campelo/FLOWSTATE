@@ -415,7 +415,8 @@ export class AraraCourse {
       coin(345, 4.05, 1.35, 'flow_orb', false);
     }
 
-    this.isBridgeLeft = this.roofs.some((r) => r.from === 131 && r.left < 0);
+    // Os dois lados avançam 0,8 m além do centro. Ambos têm left < 0.
+    this.isBridgeLeft = bridge1Side < 0;
   }
 
   private sideBounds(side: number, start: number): [number, number] {

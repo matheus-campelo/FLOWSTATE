@@ -1,9 +1,10 @@
 import * as T from 'three';
-import { Batch, chalk, ink, random, red, sun, teal, type V } from './arara-mesh';
+import { Batch, chalk, ink, random, red, SLOPE, sun, teal, type V } from './arara-mesh';
 import {
   ABYSS_LEFT,
   ABYSS_RIGHT,
   EDGE,
+  center,
   height,
   type Hazard,
   type Roof,
@@ -26,6 +27,37 @@ function arrow(b: Batch, x: number, y: number, s: number, w: number, up: boolean
   }
 }
 
+// Pinceladas em forma de pena compostas no mesmo lote da laje.
+function feather(
+  b: Batch, r: Roof, edge: number, side: number, from: number, span: number, reach: number,
+) {
+  const at = (t: number, across: number, offset: number): V => {
+    const z = from + span * t;
+    const x = edge + side * (0.44 + reach * (0.1 + 0.9 * Math.sin(t * Math.PI * 0.86)) + across);
+    return [x, height(r, z) + offset, z];
+  };
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9, z = (i + 1) / 9;
+    const wa = Math.sin(Math.PI * a) * 0.48;
+    const wz = Math.sin(Math.PI * z) * 0.48;
+    b.quad(at(a, -wa, 0.016), at(a, wa, 0.016), at(z, wz, 0.016), at(z, -wz, 0.016), 0x00bfbe);
+    if (i > 0 && i < 8) {
+      b.quad(
+        at(a, wa + 0.072, 0.017), at(z, wz + 0.068, 0.017),
+        at(z, wz + 0.077 + wz * 0.21, 0.017), at(a, wa + 0.08 + wa * 0.21, 0.017),
+        i < 3 ? sun : 0x139ea8,
+      );
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const t = 0.4 + i * 0.117;
+    b.quad(at(t, -0.42, 0.021), at(t - 0.14, -1.18, 0.021),
+      at(t - 0.04, -0.86, 0.021), at(t + 0.05, -0.35, 0.021), i === 0 ? sun : teal);
+    b.quad(at(t, -0.57, 0.024), at(t + 0.009, -0.59, 0.024),
+      at(t + 0.034, 0.14, 0.024), at(t + 0.034, 0.14, 0.024), chalk);
+  }
+}
+
 export function roof(b: Batch, r: Roof) {
   const rng = random(1345 + r.from);
   const l = r.left,
@@ -42,6 +74,14 @@ export function roof(b: Batch, r: Roof) {
   const paint = (x0: number, x1: number, a: number, z: number, c: number, o = 0.012) =>
     b.quad(point(x0, a, o), point(x1, a, o), point(x1, z, o), point(x0, z, o), c);
 
+  if (r.kind === 'roof' && h - l >= 9) {
+    for (let i = 0; r.from + 3 + i * 13 < r.to - 9; i++) {
+      const start = r.from + 3 + i * 13;
+      const side = i % 2 ? -1 : 1;
+      feather(b, r, side < 0 ? h : l, side, start, 8.5, 3.15);
+      feather(b, r, side < 0 ? l : h, -side, start + 1.6, 6.8, 2.73);
+    }
+  }
   for (let a = r.from; a < r.to; a += 2) {
     const z = Math.min(a + 2, r.to);
     const net = r.kind === 'awning' && r.from === 65;
@@ -49,10 +89,29 @@ export function roof(b: Batch, r: Roof) {
       // A rede de resgate deixa passar a vista para o viaduto e o trem lá embaixo.
       paint(l, l + 0.25, a, z, teal);
       paint(h - 0.25, h, a, z, teal);
-      for (let x = l + 0.15; x < h - 0.04; x += 0.42) paint(x, x + 0.04, a, z, ink);
-      for (let t = a; t < z; t += 0.46) paint(l, h, t, t + 0.05, sun);
+      for (let x = l + 0.25; x < h - 0.04; x += 0.57) paint(x, x + 0.031, a, z, ink);
+      for (let t = a; t < z; t += 0.5) paint(l, h, t, t + 0.034, 0xf3b75b);
     } else {
-      paint(l, h, a, z, tint, 0);
+      const tiled = r.kind === 'roof' || r.kind === 'market' || r.kind === 'bridge';
+      if (tiled) {
+        // Placas de argila clara e juntas finas com borda iluminada.
+        const hue = r.kind === 'market' ? 0xd29978 : 0xe1aa81;
+        let x = l;
+        while (x < h - 0.001) {
+          const u = Math.min(h, x + 1.52 + rng() * 1.33);
+          const c = rng();
+          const face = r.kind === 'market' ? (c < 0.5 ? 0xf6bb8f : 0xffcd9c)
+            : c < 0.2 ? 0xffd5a1 : c < 0.4 ? 0xffe4b9 : tint;
+          paint(x, u, a, z, face, 0);
+          if (x > l) {
+            paint(x, x + 0.014, a, z, hue, 0.004);
+            paint(x + 0.014, x + 0.032, a, z, chalk, 0.004);
+          }
+          x = u;
+        }
+        paint(l, h, a, a + 0.016, hue, 0.005);
+        paint(l, h, a + 0.016, a + 0.028, chalk, 0.005);
+      } else paint(l, h, a, z, tint, 0);
     }
 
     for (const side of [l, h]) {
@@ -80,7 +139,7 @@ export function roof(b: Batch, r: Roof) {
         paint(side + k * 0.22, side + k * 0.26, a, z, 0xc18c72);
         paint(side + k * 0.36, side + k * 0.43, a, z, teal);
       }
-      // Borda de atenção zebrada ao longo do abismo central (ABYSS_LEFT = 0.9, ABYSS_RIGHT = 2.1).
+      // Borda zebrada em ambos os lados do abismo central.
       if (side === ABYSS_LEFT || side === ABYSS_RIGHT) {
         const inward = side === ABYSS_LEFT ? -1 : 1;
         const stripeCol = (Math.floor(a / 2) & 1) === 0 ? sun : ink;
@@ -100,8 +159,11 @@ export function roof(b: Batch, r: Roof) {
       for (let x = l; x < h; x += 1.1) paint(x, Math.min(h, x + 0.53), a, z, chalk);
     } else {
       // Juntas irregulares, cacos de cerâmica e pintura gasta.
-      if (a % 6 < 2) paint(l, h, a, a + 0.024, 0xe3b88b);
-      for (let n = 0; n < 6; n++) {
+      if (r.kind === 'bridge') {
+        paint(l + 0.29, l + 0.38, a, z, chalk, 0.021);
+        paint(h - 0.4, h - 0.31, a, z, teal, 0.021);
+      }
+      for (let n = 0; n < 4; n++) {
         const x = l + (h - l - 0.25) * rng(),
           s = a + (z - a - 0.08) * rng();
         paint(x, x + rng() * 0.23, s, s + 0.05 * rng(), n % 2 ? 0xf0c58c : 0xffefcc, 0.008);
@@ -121,9 +183,17 @@ export function roof(b: Batch, r: Roof) {
     }
   }
 
+  if (r.from === 131 && r.kind === 'bridge') {
+    const mid = (l + h) * 0.5;
+    b.stencil(mid, r.startY + 0.021, r.from + 2.5, 2.4, 5, teal, 'floor', 'stripe');
+    const edge = mid < 0 ? h - 0.28 : l;
+    for (let z = r.from; z < r.to; z++) {
+      paint(edge, edge + 0.28, z, z + 1, z % 2 ? sun : ink, 0.027);
+    }
+  }
   const first = r.from;
   if (first > 0) {
-    const deep = r.kind === 'bridge' ? -0.4 : -9;
+    const deep = r.kind === 'bridge' || r.kind === 'awning' || r.kind === 'market' ? -0.4 : -9;
     b.quad(
       point(l, first),
       point(h, first),
@@ -160,13 +230,28 @@ export function hazard(b: Batch, h: Hazard) {
     w = r - l;
 
   if (h.kind === 'vault') {
+    b.stencil(x, y + 0.02, s - 3, w * 0.78, 4.5, teal, 'floor', 'stripe');
+    const front = s - d * 0.5;
     b.box(x, y + 0.37, s, w, 0.74, d, ink);
-    b.box(x, y + 0.44, s, w + 0.04, 0.53, d + 0.02, 0x338bb4);
-    b.box(x, y + 0.82, s, w + 0.08, 0.16, d + 0.08, teal);
+    b.box(x, y + 0.423, s, w + 0.04, 0.47, d + 0.02, 0x006691);
+    b.box(x, y + 0.753, s, w + 0.08, 0.18, d + 0.08, 0x145b65);
+    b.box(x, y + 0.821, s, w + 0.1, 0.103, d + 0.12, teal);
     for (let i = 0; i < 4; i++) {
-      b.box(l + 0.35 + i * 0.7, y + 0.93, s, 0.63, 0.09, d - 0.1, 0x89ebe2);
+      const px = l + (i + 0.5) * w * 0.25;
+      b.box(px, y + 0.895, s, w * 0.23, 0.052, d - 0.1, 0x309fa8);
+      b.box(px, y + 0.927, s, w * 0.202, 0.024, d - 0.21, 0x82f1e0);
+      b.quad([px - 0.27, y + 0.941, s - 0.18], [px + 0.17, y + 0.941, s + 0.57],
+        [px + 0.26, y + 0.941, s + 0.57], [px - 0.27, y + 0.941, s - 0.43], chalk);
     }
-    arrow(b, x, y + 0.41, s - d / 2 - 0.02, 1.15, true);
+    b.box(x, y + 0.41, front - 0.024, 1.37, 0.56, 0.042, 0x122442);
+    arrow(b, x, y + 0.41, front - 0.06, 1.15, true);
+    for (const k of [-1, 1]) {
+      const post = x + k * (w * 0.5 - 0.13);
+      b.box(post, y + 0.435, front - 0.039, 0.133, 0.72, 0.073, teal);
+      b.box(post, y + 0.62, front - 0.084, 0.144, 0.23, 0.034, sun);
+      for (let i = 0; i < 3; i++) b.box(x + k * 0.92, y + 0.28 + i * 0.13, front - 0.032,
+        0.32, 0.049, 0.04, 0x133858);
+    }
   } else if (h.kind === 'tank') {
     const radius = w / 2;
     b.pole([x, 0, s], [x, 3.4, s], radius, 0xf45528, radius, 14);
@@ -211,6 +296,7 @@ export function hazard(b: Batch, h: Hazard) {
       arrow(b, a, y + 1.75, s - 0.49, 1.0, false);
     }
   } else if (h.kind === 'bounce_awning') {
+    b.stencil(x, y + 0.02, s - d * 0.52, w, d, sun, 'floor', 'burst');
     // Barraca / toldo elástico brasileiro: postes firmes + lona listrada (opcional para instância móvel).
     for (const xx of [l + 0.08, r - 0.08]) {
       b.pole([xx, y, s - d * 0.35], [xx, y + 1.68, s - d * 0.35], 0.065, ink);
@@ -235,6 +321,7 @@ export function hazard(b: Batch, h: Hazard) {
       arrow(b, a, y + 1.56, s - d / 2 - 0.02, 1.05, false);
     }
   } else if (h.kind === 'grind_rail') {
+    b.stencil(x, y + 0.02, s - d * 0.5, w, 4.9, teal, 'floor', 'stripe');
     const railY = y + 0.72;
     const z0 = s - d * 0.5;
     const z1 = s + d * 0.5;
@@ -263,7 +350,7 @@ export function streetArtCue(b: Batch, cue: StreetArtCue) {
   const { s, x, y, width, length, kind } = cue;
   if (kind === 'wall_kick_target') {
     // Alvo luminoso de saída do mural (s = 75..84) com bico/asas de arara rente à parede.
-    const wallFaceX = x + 0.46;
+    const wallFaceX = x + 0.765;
     b.stencil(wallFaceX, y + 0.15, s, length * 0.85, 2.3, teal, 'wallR', 'wing');
     b.stencil(wallFaceX - 0.01, y + 0.35, s, length * 0.65, 1.5, sun, 'wallR', 'chevron');
     b.stencil(wallFaceX - 0.01, y + 1.25, s, length * 0.5, 0.55, sun, 'wallR', 'stripe');
@@ -309,8 +396,15 @@ export function bounceCanopyGeometry(): T.BufferGeometry {
 
 export function coinGeometry(): T.BufferGeometry {
   const b = new Batch(false);
-  b.pole([0, 0, -0.055], [0, 0, 0.055], 0.34, sun, 0.34, 10);
-  b.pole([0, 0, -0.07], [0, 0, 0.07], 0.18, chalk, 0.18, 8);
+  // Ficha dourada. Os dois lados exibem o mesmo raio do tênis.
+  b.pole([0, 0, -0.044], [0, 0, 0.044], 0.292, 0xc76102, 0.292, 10);
+  for (const k of [-1, 1]) {
+    b.pole([0, 0, k * 0.044], [0, 0, k * 0.064], 0.292, 0xffdf27, 0.251, 10);
+    b.pole([0, 0, k * 0.065], [0, 0, k * 0.074], 0.203, 0xff8a00, 0.194, 8);
+    const z = k * 0.077;
+    b.quad([0.07, 0.197, z], [-0.142, -0.024, z], [0.01, -0.016, z], [-0.005, 0.033, z], chalk);
+    b.quad([-0.065, 0.03, z], [0.136, 0.036, z], [-0.079, -0.194, z], [0.003, -0.008, z], chalk);
+  }
   const dummy = new T.MeshBasicMaterial();
   const m = b.mesh(dummy);
   dummy.dispose();
@@ -321,10 +415,33 @@ export function flowOrbGeometry(): T.BufferGeometry {
   const b = new Batch(false);
   b.pole([0, -0.42, 0], [0, 0.02, 0], 0.02, teal, 0.34, 6);
   b.pole([0, 0.02, 0], [0, 0.44, 0], 0.34, sun, 0.02, 6);
+  b.pole([0, -0.014, 0], [0, 0.052, 0], 0.353, chalk, 0.353, 6);
   const dummy = new T.MeshBasicMaterial();
   const m = b.mesh(dummy);
   dummy.dispose();
   return m.geometry;
+}
+
+// Mesmos eixos de Batch.vertex. Inclinar a base, mantendo pilares na vertical,
+// preserva as extremidades da hitbox mesmo em trechos com curva e declive.
+export function placeRoofInstance(
+  matrix: T.Matrix4,
+  h: Hazard,
+  worldS: number,
+  offsetY: number,
+  sx: number,
+  sy: number,
+  sz: number,
+): void {
+  const near = center(h.s - h.depth * 0.5);
+  const far = center(h.s + h.depth * 0.5);
+  const x = (near + far + h.left + h.right) * 0.5;
+  matrix.set(
+    sx, 0, (near - far) / h.depth * sz, x,
+    0, sy, SLOPE * sz, h.y + offsetY - worldS * SLOPE,
+    0, 0, sz, -worldS,
+    0, 0, 0, 1,
+  );
 }
 
 export function hazardPrototypeGeometry(kind: Hazard['kind']): T.BufferGeometry {

@@ -56,6 +56,27 @@ describe('AraraAthlete', () => {
     maps.dispose();
   });
 
+  it('sincroniza giro e rolamento ao comando, inclusive após vários minutos', () => {
+    const maps = new SurfaceMaps();
+    const avatar = new AraraAthlete(maps, false);
+    avatar.setSteppedAnimation(false);
+    const athlete = new Athlete(silent);
+    for (const start of [0, 7.5, 602.314]) {
+      for (const side of [-1, 1]) {
+        for (const phase of [0, 0.25, 0.5, 0.75, 1]) {
+          athlete.time = start + phase * 0.38;
+          avatar.pose(athlete, 0, 1, true, 'flip', start, side);
+          expect(avatar.hips.rotation.y).toBeCloseTo(side * phase * Math.PI * 2, 5);
+          athlete.time = start + phase * 0.32;
+          avatar.pose(athlete, 0, 1, true, 'roll', start);
+          expect(avatar.hips.rotation.x).toBeCloseTo(-phase * Math.PI * 2, 5);
+        }
+      }
+    }
+    avatar.dispose();
+    maps.dispose();
+  });
+
   it('evaluates all 11 acrobatic/parkour poses cleanly without NaNs', () => {
     const maps = new SurfaceMaps();
     const avatar = new AraraAthlete(maps, false);

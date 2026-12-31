@@ -184,12 +184,13 @@ describe('Voo da Arara — Convergência Core, Abismo e Solvabilidade', () => {
     expect(base.floor(ABYSS_LEFT, 60, 10)).toBeGreaterThan(-2);
     expect(base.floor(1.35, 60, 10)).toBe(-Infinity);
     expect(base.floor(ABYSS_RIGHT, 60, 10)).toBeGreaterThan(0);
-    expect(courses[0]!.isBridgeLeft).toBe(
-      courses[0]!.roofs.some((r) => r.from === 131 && r.left < 0),
-    );
-    expect(courses[1]!.isBridgeLeft).toBe(
-      courses[1]!.roofs.some((r) => r.from === 131 && r.left < 0),
-    );
+    // Conferir o piso físico, não o sinal da borda que transpassa o centro.
+    for (const course of courses) {
+      expect(course.isBridgeLeft).toBe(Number.isFinite(course.floor(-3, 133, 10)));
+      expect(course.isBridgeLeft).toBe(!Number.isFinite(course.floor(3, 133, 10)));
+    }
+    expect(courses[0]!.isBridgeLeft).toBe(false);
+    expect(courses[1]!.isBridgeLeft).toBe(true);
 
     // Deflexão suave (sem travar vx = 0 seco) ao encostar na lateral de rampa mais alta
     const a = new Athlete(silent);

@@ -33,6 +33,46 @@ export type AthletePose =
 
 const STEPPED_HZ = 15;
 
+// Um ciclo da passada, começando no contato do calcanhar. A perna de
+// apoio estende para trás antes de dobrar. A outra recupera com o joelho alto.
+const thighArc = [0.56, 0.22, -0.39, -0.78, -0.56, 0.13, 1.06, 1.23, 0.56];
+const shinArc = [-0.46, -0.68, -0.39, -0.73, -1.35, -1.98, -1.86, -1.07, -0.46];
+const footArc = [-0.09, 0.39, -0.05, -0.24, -0.17, -0.08, -0.18, -0.11, -0.09];
+const armArc = [-1.21, -1.05, -0.46, 0.45, 1.23, 1.13, 0.47, -0.65, -1.21];
+const forearmArc = [0.74, 0.81, 1.2, 1.57, 1.42, 1.32, 1.54, 1.12, 0.74];
+
+function strideAngle(arc: readonly number[], phase: number): number {
+  const t = (phase + 8) % 8;
+  const i = Math.floor(t);
+  return arc[i]! + (arc[i + 1]! - arc[i]!) * (t - i);
+}
+
+// Perfil chanfrado, com costas planas e frente ligeiramente mais estreita.
+// A costura segue a mesma silhueta da bolsa. Não há material extra no rig.
+function packPanel(): T.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const corners = [-0.7, 1, 0.7, 1, 1, 0.69, 1, -0.7, 0.74, -1, -0.74, -1, -1, -0.7, -1, 0.69];
+  for (let ring = 0; ring < 3; ring++) {
+    const scale = ring === 2 ? 0.81 : 1;
+    const depth = ring === 2 ? 0.5 : ring === 1 ? 0.24 : -0.5;
+    for (let i = 0; i < 8; i++) {
+      positions.push(corners[i * 2]! * scale, corners[i * 2 + 1]! * scale, depth);
+      const a = i + ring * 8, b = ((i + 1) % 8) + ring * 8;
+      if (ring < 2) indices.push(a, a + 8, b, b, a + 8, b + 8);
+      if (i > 0 && i < 7) {
+        if (!ring) indices.push(0, a, b);
+        if (ring === 2) indices.push(16, b, a);
+      }
+    }
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // Escultura de cada segmento em coordenadas locais. Soldar por articulação
 // para que cabelo, costuras e equipamento não exijam chamadas individuais.
 class Part {
@@ -137,7 +177,7 @@ export class AraraAthlete {
         #include <begin_vertex>
         #include <skinning_vertex>
         vec4 p=modelViewMatrix*vec4(transformed,1.);
-        p.xyz+=normalize(normalMatrix*objectNormal)*.0075;
+        p.xyz+=normalize(normalMatrix*objectNormal)*.009;
         gl_Position=projectionMatrix*p;
       }`,
     fragmentShader: `
@@ -238,10 +278,19 @@ export class AraraAthlete {
       p.sleeve(hero, 0, 0.185, 0, 0.178, 0.238, 0.13);
       p.oval(0xd43117, 0, 0.56, 0.067, 0.267, 0.112, 0.205, 0.38);
       p.oval(0xfc721e, 0, 0.581, 0.07, 0.268, 0.086, 0.211, 0.38);
-      p.oval(0x08596a, 0, 0.365, 0.169, 0.183, 0.232, 0.117);
-      p.oval(mint, 0, 0.385, 0.206, 0.166, 0.191, 0.103);
-      p.oval(0x008e93, 0, 0.29, 0.249, 0.16, 0.093, 0.067);
-      p.shape(new T.BoxGeometry(), sun, 0, 0.414, 0.31, 0.143, 0.032, 0.012);
+      // Mochila com tampa, faixa refletora, zíper e presilhas.
+      p.shape(packPanel(), 0x003e61, 0, 0.372, 0.209, 0.202, 0.207, 0.179);
+      p.shape(packPanel(), 0x00aaab, 0, 0.376, 0.226, 0.19, 0.188, 0.176);
+      p.shape(packPanel(), 0x005575, 0, 0.435, 0.302, 0.184, 0.091, 0.05);
+      p.shape(packPanel(), mint, 0, 0.449, 0.31, 0.184, 0.089, 0.069);
+      p.shape(packPanel(), 0x00a597, 0, 0.277, 0.304, 0.149, 0.058, 0.049);
+      p.shape(new T.BoxGeometry(), sun, 0, 0.44, 0.347, 0.158, 0.037, 0.012);
+      for (const k of [-1, 1]) {
+        p.shape(new T.BoxGeometry(), 0x023755, k * 0.112, 0.324, 0.325, 0.029, 0.098, 0.025);
+        p.shape(new T.BoxGeometry(), 0xffa11b, k * 0.112, 0.339, 0.341, 0.034, 0.024, 0.009);
+        p.shape(new T.BoxGeometry(), 0x007a78, k * 0.17, 0.492, 0.123, 0.058, 0.209, 0.094, -0.6, k * 0.48);
+        p.shape(new T.BoxGeometry(), hero, k * 0.199, 0.18, 0.091, 0.108, 0.224, 0.116, -0.53, k * 0.25);
+      }
     } else {
       p.oval(lime, 0, 0.416, 0.172, 0.228, 0.044, 0.042, 0, 0.6);
       p.oval(purple, 0, 0.525, 0.099, 0.15, 0.1, 0.044);
@@ -257,15 +306,20 @@ export class AraraAthlete {
       head.oval(dark, k * 0.071, 0.112, -0.18, 0.02, 0.032, 0.012);
       if (!rival) {
         head.oval(ink, k * 0.18, 0.125, 0, 0.064, 0.114, 0.11);
-        head.oval(sun, k * 0.208, 0.132, 0, 0.06, 0.093, 0.094);
-        head.oval(0xff7619, k * 0.254, 0.13, 0, 0.019, 0.06, 0.063);
+        head.oval(0xffcf00, k * 0.216, 0.133, 0, 0.06, 0.105, 0.105);
+        head.oval(sun, k * 0.259, 0.13, 0, 0.022, 0.069, 0.072);
       }
     }
     if (rival) {
       head.oval(lime, 0, 0.3, 0.179, 0.115, 0.092, 0.082);
       head.oval(0x31203d, 0, 0.29, 0.147, 0.16, 0.133, 0.14);
     } else {
-      head.oval(sun, 0, 0.216, -0.003, 0.224, 0.19, 0.045);
+      head.shape(new T.TorusGeometry(1, 0.107, 4, 10, Math.PI), 0xffbd0f,
+        0, 0.137, -0.015, 0.215, 0.273, 0.42, -0.02);
+      for (const k of [-1, 1]) {
+        head.sleeve(0x334077, k * 0.146, 0.317, 0.112, 0.002, 0.067, 0.346, 1.16, -k * 0.92);
+        head.sleeve(0x161636, k * 0.076, 0.339, 0.162, 0.002, 0.063, 0.268, 0.85, k * 0.97);
+      }
       for (let i = 0; i < 13; i++) {
         head.sleeve(
           i % 3 === 0 ? 0x30315e : dark,
@@ -302,15 +356,25 @@ export class AraraAthlete {
       const shoe = new Part();
       shoe.oval(rival ? lime : chalk, 0, 0, -0.064, 0.103, 0.096, 0.215, 0.17);
       shoe.oval(ink, 0, -0.064, -0.054, 0.11, 0.057, 0.224);
-      shoe.oval(rival ? purple : hero, 0, -0.091, -0.056, 0.105, 0.043, 0.217);
+      shoe.oval(rival ? purple : chalk, 0, -0.086, -0.056, 0.11, 0.036, 0.226);
+      if (!rival) {
+        shoe.oval(ink, 0, -0.113, -0.056, 0.104, 0.03, 0.22);
+        for (let stripe = 0; stripe < 3; stripe++) {
+          const band = new T.BoxGeometry();
+          band.scale(0.126, 0.014, 0.034).rotateY((stripe % 2 ? 1 : -1) * 0.56);
+          shoe.shape(band, hero, 0, -0.142, -0.125 + stripe * 0.069, 1, 1, 1);
+        }
+        shoe.shape(new T.BoxGeometry(), 0xff8613, k * 0.097, 0.004, -0.046, 0.012, 0.035, 0.154, 0.48);
+      }
       shoe.oval(rival ? lime : hero, 0, 0.011, 0.092, 0.098, 0.073, 0.047);
-      shoe.oval(chalk, 0, -0.12, -0.11, 0.081, 0.02, 0.093);
+      if (rival) shoe.oval(chalk, 0, -0.12, -0.11, 0.081, 0.02, 0.093);
       this.shoes.push(this.join(calf, shoe, 0, -0.408));
 
       const sleeve = new Part();
-      sleeve.oval(rival ? skin : shirt, 0, -0.118, 0, 0.099, 0.19, 0.113);
+      sleeve.oval(rival ? skin : shirt, 0, -0.118, 0, 0.112, 0.19, 0.127);
       sleeve.sleeve(rival ? skin : shirt, 0, -0.198, 0, 0.087, 0.079, 0.23);
-      sleeve.sleeve(accent, 0, -0.265, 0, 0.097, 0.089, rival ? 0.042 : 0.097);
+      sleeve.sleeve(accent, 0, -0.265, 0, 0.106, 0.096, rival ? 0.042 : 0.097);
+      if (!rival) sleeve.sleeve(0x05616f, 0, -0.209, 0, 0.104, 0.108, 0.024, 0.1);
       const arm = this.join(this.torso, sleeve, k * 0.265, 0.491, 0);
       this.arms.push(arm);
 
@@ -374,7 +438,7 @@ export class AraraAthlete {
           -0.72,
           k * 0.1,
         );
-        this.tails.push(this.addTail(this.torso, tail, k * 0.105, 0.255, 0.215));
+        this.tails.push(this.addTail(this.torso, tail, k * 0.118, 0.247, 0.258));
       }
     }
 
@@ -516,7 +580,10 @@ export class AraraAthlete {
     return 'run';
   }
 
-  pose(a: Athlete, s: number, fade: number, outline = this.outlineEnabled, explicitPose?: AthletePose) {
+  pose(
+    a: Athlete, s: number, fade: number, outline = this.outlineEnabled,
+    explicitPose?: AthletePose, actionStart = 0, spinDirection = 1,
+  ) {
     // Reset de balde ao reiniciar corrida.
     if (a.time < this.prevAthleteTime) {
       this.steppedBucket = -1;
@@ -530,7 +597,7 @@ export class AraraAthlete {
       if (bucket !== this.steppedBucket) {
         this.steppedBucket = bucket;
         this.steppedTime = bucket / STEPPED_HZ;
-        this.steppedDistance = a.distance;
+        this.steppedDistance = Math.max(0, a.distance - a.speed * (a.time - this.steppedTime));
       }
       poseTime = this.steppedTime;
       poseDist = this.steppedDistance;
@@ -538,7 +605,8 @@ export class AraraAthlete {
 
     const activePose = this.resolvePose(a, explicitPose);
     const cycle = poseDist * 0.97;
-    const wave = Math.sin(cycle);
+    const phase = cycle * (4 / Math.PI);
+    const actionTime = Math.max(0, poseTime - actionStart);
     const wall = activePose === 'wall_run';
     const wallKick = activePose === 'wall_kick';
     const air = activePose === 'jump';
@@ -570,9 +638,9 @@ export class AraraAthlete {
           ? clamp(-a.vx * 0.06, -0.35, 0.35)
           : clamp(-a.vx * 0.045, -0.42, 0.42);
 
-    let hipY = 0.89 - 0.05 * wave * wave - slideAmt * 0.678 - 0.22 * a.impact;
+    let hipY = 0.919 - 0.036 * Math.cos(cycle * 2 - Math.PI * 0.5) - slideAmt * 0.698 - 0.21 * a.impact;
     let hipRx = slideAmt * 0.56;
-    let hipRy = 0.137 * wave;
+    let hipRy = -0.152 * Math.cos(cycle);
     const hipRz = lean;
 
     if (vault) {
@@ -581,11 +649,11 @@ export class AraraAthlete {
       hipRy = 0;
     } else if (flip) {
       hipY = 0.94;
-      hipRx = -((poseTime * 11.5) % (Math.PI * 2));
-      hipRy = 0.18;
+      hipRx = -0.18;
+      hipRy = spinDirection * Math.PI * 2 * clamp(actionTime / 0.38, 0, 1);
     } else if (roll) {
-      hipY = 0.48;
-      hipRx = -((poseTime * 14.0) % (Math.PI * 2));
+      hipRx = -Math.PI * 2 * clamp(actionTime / 0.32, 0, 1);
+      hipY = 0.66 - 0.32 * Math.cos(hipRx - 1.19);
       hipRy = 0.08;
     } else if (grind) {
       hipY = 0.72;
@@ -604,8 +672,8 @@ export class AraraAthlete {
     this.hips.position.set(wall ? -0.38 : 0, hipY, 0);
     this.hips.rotation.set(hipRx, hipRy, hipRz);
 
-    let torsoRx = air ? -0.19 : slideAmt > 0 ? 0.47 : -0.34 - a.impact * 0.44 - a.stumble;
-    let torsoRy = -wave * 0.37;
+    let torsoRx = air ? -0.39 : slideAmt > 0 ? 0.47 : -0.56 - 0.111 * speedNorm - a.impact * 0.33;
+    let torsoRy = Math.cos(cycle) * 0.48;
     const torsoRz = -lean * 0.23;
     if (vault) {
       torsoRx = -0.82;
@@ -614,7 +682,7 @@ export class AraraAthlete {
       torsoRx = -0.45;
       torsoRy = -0.48;
     } else if (flip || roll) {
-      torsoRx = -0.75;
+      torsoRx = roll ? -1.18 : -0.54;
       torsoRy = 0;
     } else if (grind) {
       torsoRx = -0.25;
@@ -630,20 +698,18 @@ export class AraraAthlete {
 
     const headRx =
       slideAmt > 0 ? -0.8 : flip || roll ? -0.65 : stumble ? -0.35 : qteSig ? -0.16 : 0.27;
-    this.head.rotation.set(headRx, wave * 0.12 - facing * 0.25, -lean * 0.33);
+    this.head.rotation.set(headRx, -torsoRy * 0.55 - facing * 0.25, -lean * 0.33);
 
     for (let i = 0; i < 2; i++) {
       const k = i * 2 - 1;
-      const w = wave * k;
-      const stride = w * 0.99 + 0.19;
-
-      let legRx = stride + a.impact * 0.53;
-      let legRz = wall ? 0.52 * k : k * 0.064;
-      let calfRx = -0.25 - 1.59 * Math.max(0, -Math.cos(cycle) * k) - a.impact;
-      let shoeRx = 0.11 - 0.6 * Math.max(0, -w);
-      let armRx = -w * 1.14 - 0.37;
-      let armRz = k * (0.24 + Math.abs(w) * 0.18);
-      let forearmRx = 1.32 - 0.35 * w;
+      const step = phase + i * 4;
+      let legRx = strideAngle(thighArc, step) + a.impact * 0.53;
+      let legRz = wall ? 0.4 * k : k * 0.092;
+      let calfRx = strideAngle(shinArc, step) - a.impact;
+      let shoeRx = strideAngle(footArc, step);
+      let armRx = strideAngle(armArc, step);
+      let armRz = k * (0.34 + Math.max(0, -armRx) * 0.23);
+      let forearmRx = strideAngle(forearmArc, step);
 
       if (slideAmt > 0) {
         legRx = 1.15 + i * 0.43;
@@ -659,8 +725,8 @@ export class AraraAthlete {
         armRz = k * 0.28;
         forearmRx = 0.18;
       } else if (flip || roll) {
-        legRx = 1.62;
-        calfRx = -1.92;
+        legRx = roll ? 1.67 : 0.86 + k * 0.46;
+        calfRx = roll ? -2.08 : -1.09 - k * 0.56;
         shoeRx = -0.2;
         armRx = -1.05;
         armRz = k * 0.22;
@@ -695,13 +761,18 @@ export class AraraAthlete {
         armRz = k * 0.95;
         forearmRx = 0.65;
       } else if (air) {
-        legRx = i === 0 ? 1.52 : -0.3;
-        calfRx = -1.04;
-        armRx = k * 0.74;
-        armRz = k * 1.09;
-        forearmRx = 0.32;
-      } else if (wall && i === 1) {
-        armRz = 0.66;
+        const lift = clamp((a.vy + 10) / 21, 0, 1);
+        legRx = i === 0 ? 0.91 + 0.72 * lift : -0.67 + lift * 0.15;
+        legRz = k * 0.31;
+        calfRx = i === 0 ? -0.95 - lift * 0.45 : -0.77;
+        shoeRx = -0.25;
+        armRx = k * (0.64 + 0.49 * lift);
+        armRz = k * (0.64 + 0.51 * (1 - lift));
+        forearmRx = i === 0 ? 0.39 : 1.32;
+      } else if (wall) {
+        armRz = i === 1 ? 0.64 : -0.72;
+        armRx = i === 1 ? 0.67 : -0.85;
+        forearmRx = i === 1 ? 0.87 : 0.52;
       }
 
       this.legs[i]!.rotation.set(legRx, 0, legRz);
@@ -713,7 +784,7 @@ export class AraraAthlete {
       // Fitas da mochila / tranças caem para baixo e ondulam suavemente para trás com a velocidade.
       const vyDrag = clamp(a.vy * 0.022, -0.24, 0.24);
       const flutter = Math.sin(poseTime * 13 + i * 1.7 + cycle * 0.5) * (0.06 + 0.07 * speedNorm);
-      const tailPitch = -0.24 - speedNorm * 0.36 + vyDrag + flutter;
+      const tailPitch = -0.43 - speedNorm * 0.51 + vyDrag + flutter * 1.4;
       const tailSplay = k * 0.1 + Math.cos(poseTime * 10 + i * 1.9) * 0.065;
       this.tails[i]!.rotation.set(tailPitch, -k * 0.06, tailSplay);
     }

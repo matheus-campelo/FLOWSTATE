@@ -15,6 +15,7 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'coverage/**',
+      'qa-artifacts/**',
       'node_modules/**',
       'android/**',
       'ios/**',

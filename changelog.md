@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · leitura da pista, pouso visível e corrida sobre a cidade — 2026-12-31
+
+- A câmera cortava a rival e os pés na descida. Enquadramento limitado pela projeção, rastro duplo só em ação, ilha de casas, trem, torres, vegetação e pinceladas na pista. Corrigidos a fase da passada, a direção do giro e o instante do rolamento. Equipamento e fichas redesenhados.
+- A ponte de 131 m aparecia dos dois lados. O teste antigo reproduzia a condição incorreta. A regressão compara o piso físico e a marcação nas 65 pistas, incluindo encaixe das peças na curva.
+- Capturas por passos fixos e benchmark separado. O lint agora ignora as cópias de distribuição produzidas em qa-artifacts. Typecheck, lint, 187 testes, 31 de solvabilidade, build de 2.177.372 B, orçamento e 24 capturas passaram localmente. Picos medidos e ressalvas na [ficha do M0](docs/04-production/m0-voo-da-arara.md).
+
 ## M0 · pousos, mural e mercado com resposta coerente — 2026-12-31
 
 - Toque e salto confirmam a claraboia na mesma janela. O salto antecipado do mural respeita o comando lateral e deixa a parede sem reencaixe. O mercado pede o gesto da linha baixa quando o jogador está sob o toldo.

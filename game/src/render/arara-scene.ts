@@ -60,6 +60,7 @@ import {
   flowOrbGeometry,
   hazard,
   hazardPrototypeGeometry,
+  placeRoofInstance,
   roof,
   streetArtCue,
 } from './arara-roofs';
@@ -72,6 +73,7 @@ import {
   street,
   tower,
   train,
+  VIADUCT_S,
   viaduct,
   type AnimatedClotheslineHandle,
   type CableCarHandle,
@@ -118,7 +120,7 @@ export interface AraraSceneInfo {
   };
 }
 
-const RIBBON_POINTS = 18;
+const RIBBON_POINTS = 13;
 const SPEED_LINE_COUNT = 32;
 const COIN_CAPACITY = 96;
 const ORB_CAPACITY = 24;
@@ -592,8 +594,8 @@ export class AraraScene {
   });
 
   private readonly ribbonGeo = new T.BufferGeometry();
-  private readonly ribbonPos = new Float32Array(RIBBON_POINTS * 2 * 3);
-  private readonly ribbonCol = new Float32Array(RIBBON_POINTS * 2 * 3);
+  private readonly ribbonPos = new Float32Array(RIBBON_POINTS * 4 * 3);
+  private readonly ribbonCol = new Float32Array(RIBBON_POINTS * 4 * 4);
   private readonly ribbonRingX = new Float32Array(RIBBON_POINTS);
   private readonly ribbonRingY = new Float32Array(RIBBON_POINTS);
   private readonly ribbonRingZ = new Float32Array(RIBBON_POINTS);
@@ -643,6 +645,8 @@ export class AraraScene {
 
   private transientPose: AthletePose | null = null;
   private transientPoseUntil = 0;
+  private transientPoseStart = 0;
+  private spinDirection = 1;
   private lastBoundBus: Athlete['eventBus'] | null = null;
   private unsubBus: (() => void)[] = [];
 
@@ -680,6 +684,7 @@ export class AraraScene {
     this.sky = texture('./arara/env_baia.webp');
     this.scene.background = this.sky;
     this.paint = texture('./arara/env_mural.webp');
+    this.paint.anisotropy = Math.min(this.renderer.capabilities.getMaxAnisotropy(), 4);
     const panel = mural(
       this.maps.apply(new T.MeshStandardMaterial({ map: this.paint, side: T.DoubleSide }), 0.15),
     );
@@ -734,12 +739,14 @@ export class AraraScene {
 
     const ribbonIndices: number[] = [];
     for (let i = 0; i < RIBBON_POINTS - 1; i++) {
-      const a = i * 2;
-      ribbonIndices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+      for (let edge = 0; edge < 2; edge++) {
+        const a = i * 4 + edge * 2;
+        ribbonIndices.push(a, a + 1, a + 4, a + 4, a + 1, a + 5);
+      }
     }
     const posAttr = new T.BufferAttribute(this.ribbonPos, 3);
     posAttr.setUsage(T.DynamicDrawUsage);
-    const colAttr = new T.BufferAttribute(this.ribbonCol, 3);
+    const colAttr = new T.BufferAttribute(this.ribbonCol, 4);
     colAttr.setUsage(T.DynamicDrawUsage);
     this.ribbonGeo.setAttribute('position', posAttr);
     this.ribbonGeo.setAttribute('color', colAttr);
@@ -833,10 +840,11 @@ export class AraraScene {
         for (let z = 55; z < 86; z += 2) b.box(6.02, 3.5, z, 0.5, 13, 2, teal);
         b.box(-6.08, 0.66, 83, 0.2, 0.13, 10, ink);
       }
-      if (i === 90) tower(b, 106, -1);
+      if (i === 30) tower(b, 46, -1);
+      if (i === 90) tower(b, 106, 1);
       if (i === 180) tower(b, 194, 1);
       if (i === 240) tower(b, 254, -1);
-      if (i % 90 === 0) pennants(b, i + 13);
+      if (i % 90 === 0) pennants(b, i + (i === 0 ? 26 : 13));
       if (i === 330) arch(b, LENGTH - 1);
       this.add(i, i + 30, b.mesh(this.material), 0, 0, null, true);
     }
@@ -851,16 +859,18 @@ export class AraraScene {
         roof(b, r);
         const mesh = b.mesh(this.material);
         if (r.kind === 'bridge' && r.from === 89) this.bridge = mesh;
-        this.add(r.from, r.to, mesh, isSplit ? 1 : 0, k, null, false, isSplit, r.left < 0);
+        this.add(r.from, r.to, mesh, isSplit ? 1 : 0, k, null, false, isSplit, r.left + r.right < 0);
       }
     }
 
-    // Estênceis de street-art base da pista (volta 0 e seguintes).
+    // Só o mural é fixo. Sinais de entrada ficam no lote da própria
+    // superfície, acompanhando a variante na volta e na emenda.
     const artBatch = new Batch();
     for (let i = 0; i < base.streetArt.length; i++) {
-      streetArtCue(artBatch, base.streetArt[i]!);
+      const cue = base.streetArt[i]!;
+      if (cue.kind === 'wall_kick_target') streetArtCue(artBatch, cue);
     }
-    this.add(0, LENGTH, artBatch.mesh(this.material), 0, 0, null, false);
+    this.add(74, 85, artBatch.mesh(this.material));
 
     // Obstáculos estáticos da volta 0 (os de volta >= 1 usam protótipos instanciados).
     for (let i = 0; i < base.hazards.length; i++) {
@@ -883,23 +893,25 @@ export class AraraScene {
     this.unsubBus.push(
       a.eventBus.on('qte:resolve', (ev) => {
         if (ev.outcome === 'hit') {
+          this.transientPoseStart = a.time;
           this.transientPose = 'qte_signature';
           this.transientPoseUntil = a.time + 0.42;
         }
       }),
       a.eventBus.on('combo:trick', (ev) => {
         if (ev.trickName.includes('Wall-Kick')) {
+          this.transientPoseStart = a.time;
           this.transientPose = 'wall_kick';
           this.transientPoseUntil = a.time + 0.34;
         } else if (ev.trickName.includes('360')) {
+          this.transientPoseStart = a.time;
+          this.spinDirection = ev.trickName.includes('Esq') ? 1 : -1;
           this.transientPose = 'flip';
           this.transientPoseUntil = a.time + 0.38;
-        }
-      }),
-      a.eventBus.on('player:land', (ev) => {
-        if (ev.impactSpeedMps > 9.5 && ev.perfect) {
+        } else if (ev.trickName === 'Rolamento') {
+          this.transientPoseStart = a.time;
           this.transientPose = 'roll';
-          this.transientPoseUntil = a.time + 0.28;
+          this.transientPoseUntil = a.time + 0.32;
         }
       }),
       a.eventBus.on('player:vault', (ev) => {
@@ -1133,6 +1145,7 @@ export class AraraScene {
 
     if (this.scene.fog instanceof T.FogExp2) {
       this.scene.fog.color.copy(this.currentFogColor);
+      this.scene.fog.density = targetModality === 'parkour' ? 0.0067 : 0.0096;
     }
     if (this.sunLight) {
       this.sunLight.color.copy(this.currentSunColor);
@@ -1476,7 +1489,8 @@ export class AraraScene {
 
   private resolveAthletePose(a: Athlete, isPlayer: boolean): AthletePose {
     if (isPlayer && this.transientPose !== null && a.time <= this.transientPoseUntil) {
-      return this.transientPose;
+      const rolling = this.transientPose === 'roll';
+      if (rolling ? a.motion === 'slide' : a.motion === 'jump') return this.transientPose;
     }
     if (a.motion === 'wall') return 'wall_run';
     if (a.motion === 'vault') return 'vault';
@@ -1495,48 +1509,50 @@ export class AraraScene {
     const ease = this.prevTime < 0 ? 1 : 1 - Math.exp(-dt * 10);
     this.onWall += ((a.motion === 'wall' ? 1 : 0) - this.onWall) * ease;
     this.qteZoom += ((a.qte.active || transitionQteActive ? 1 : 0) - this.qteZoom) * ease;
-    const nearAbyss = s >= 51 && s <= 100 && a.x >= -1.2 && a.x <= 4.4 ? 1 : 0;
+    const nearAbyss = clamp(Math.min(s - 48, 104 - s) / 6, 0, 1) *
+      clamp(Math.min(a.x - ABYSS_LEFT + 2.3, ABYSS_RIGHT + 3.05 - a.x) / 1.25, 0, 1);
     this.abyssBlend += (nearAbyss - this.abyssBlend) * ease;
 
     const wall = this.onWall;
     const qte = this.qteZoom * motion;
     const abyss = this.abyssBlend * motion;
     const start = race.duel ? clamp(1 - a.distance / 40, 0, 1) : 0;
-    this.camX += (-start * 0.9 + a.x * (0.82 + portrait * 0.12) - wall * 3.05 - this.camX) * ease;
-    this.camY += (clamp(a.y, -2.9, 3.6) * 0.62 - this.camY) * ease;
+    // Acompanhar a curva pelo eixo do telhado. A separação na largada
+    // enquadra os dois atletas, sem empurrar o jogador até a borda no mural.
+    const road = center(s);
+    const curve = clamp((center(s + 9) - road) / 9, -0.35, 0.35);
+    const back = 4.72 + portrait * 0.54 + start * 0.42 + 0.16 * wall - qte * 0.18 + abyss * 0.18;
+    const lateral = a.x * 0.93 - start * 0.92 - wall * 1.18 - curve * back * 0.69;
+    const height = a.y < 0 ? a.y : a.y * (0.68 + 0.32 * wall);
+    this.camX += (lateral - this.camX) * ease;
+    this.camY += (height - this.camY) * ease;
 
-    // FOV reativo estrito 60° -> 72° (desabilitado se prefers-reduced-motion ativo).
     const speedRatio = clamp((a.speed - 14) / 14, 0, 1);
-    const boostAdd = (a.boost > 0 ? 3.5 : 0) + (a.overdriveLeft > 0 ? 4.5 : 0);
+    const boostAdd = (a.boost > 0 ? 2.4 : 0) + (a.overdriveLeft > 0 ? 4.5 : 0);
     const targetFov = clamp(
-      60 + portrait * 2 + (speedRatio * 6.5 + boostAdd - qte * 2.5) * motion,
+      60 + portrait + (speedRatio * 6.5 + boostAdd - qte) * motion,
       60,
       72,
     );
     this.cam.fov += (targetFov - this.cam.fov) * ease;
 
-    const back = 5.25 + portrait * 1.03 + 0.33 * wall - qte * 0.65 + abyss * 0.45;
-    const road = center(s);
-    const roadAhead = center(s + 10);
-    const curveSlope = clamp((roadAhead - road) * 0.1, -0.5, 0.5);
-
-    this.cam.position.set(
-      road + this.camX - abyss * 0.35,
-      3.29 + portrait * 0.47 + this.camY + wall * 0.88 + abyss * 0.52 - 0.115 * a.impact * motion,
-      back,
+    // Limitar pelo ângulo projetado evita cortar o tênis na marquise ou
+    // esconder a cabeça atrás do placar no ápice. Sem perseguição da passada.
+    const pitch = 0.198 + wall * 0.187 + abyss * 0.047 + Math.max(0, this.camY) * 0.021;
+    const yaw = curve * 0.64 + wall * 0.111 - start * 0.016 + clamp(a.vx * 0.006, -0.05, 0.05);
+    const tanHalf = Math.tan(this.cam.fov * Math.PI / 360);
+    const maxSide = back * this.cam.aspect * tanHalf * 0.62;
+    const aim = a.x - back * Math.tan(yaw);
+    const cx = clamp(this.camX, aim - maxSide, aim + maxSide);
+    const forward = back * Math.cos(yaw) + (a.x - cx) * Math.sin(yaw);
+    const cy = clamp(
+      2.97 + this.camY + wall * 1.03 + abyss * 0.38 - 0.085 * a.impact * motion,
+      a.y + 2.16 + forward * Math.tan(pitch - Math.atan(0.56 * tanHalf)),
+      a.y + forward * Math.tan(pitch + Math.atan(0.64 * tanHalf)),
     );
-    this.cam.lookAt(
-      road +
-        (roadAhead - road) * 0.55 +
-        a.x * 0.69 +
-        wall * 4.2 -
-        start * 0.5 +
-        clamp(a.vx * 0.04, -0.35, 0.35) +
-        abyss * (ABYSS_LEFT + ABYSS_RIGHT) * 0.15,
-      0.81 + 0.45 * this.camY - wall * 0.6 - abyss * 0.55,
-      -9.6,
-    );
-    this.cam.rotateZ((wall * 0.067 - a.vx * 0.0034 - curveSlope * 0.08 + qte * 0.026) * motion);
+    this.cam.position.set(road + cx, cy, back);
+    const roll = (wall * 0.072 - a.vx * 0.0036 - curve * 0.12 + qte * 0.017) * motion;
+    this.cam.rotation.set(-pitch, -yaw, roll, 'YXZ');
 
     if (this.debugPose) {
       this.cam.position.fromArray(this.debugPose.position);
@@ -1550,12 +1566,12 @@ export class AraraScene {
     this.cam.updateProjectionMatrix();
 
     const bay = Math.sin((s * Math.PI) / LENGTH) ** 4 * motion;
-    const v = Math.min(0.61 - 0.075 * bay, 2 / this.cam.aspect);
-    const u = Math.min(1, this.cam.aspect * v * 0.5);
+    const v = Math.min(0.682 + 0.044 * bay, 1.54 / this.cam.aspect);
+    const u = Math.min(1, this.cam.aspect * v * 0.87);
     this.sky.repeat.set(u, v);
     this.sky.offset.set(
-      clamp(0.62 - u * 0.5 - 0.169 * bay + this.camX * 0.003 * motion, 0, 1 - u),
-      clamp(0.51 - v * 0.7 - 0.13 * bay, 0, 1 - v),
+      clamp(0.678 - u * 0.5 - 0.236 * bay + (cx * 0.002 + yaw * 0.15) * motion, 0, 1 - u),
+      clamp(0.012 - bay * 0.012 - (pitch - 0.23) * 0.08, 0, 1 - v),
     );
   }
 
@@ -1739,7 +1755,7 @@ export class AraraScene {
         const bob = Math.sin(a.time * 4.5 + c.s * 0.4) * 0.09;
         const wy = c.y - worldS * SLOPE + bob;
         this.scratch.position.set(wx, wy, -worldS);
-        this.scratch.rotation.set(0, a.time * 2.8 + c.s * 0.2, 0);
+        this.scratch.rotation.set(0, Math.sin(a.time * 3.8 + c.s * 0.47) * 0.98, 0);
         this.scratch.scale.setScalar(1);
         this.scratch.updateMatrix();
 
@@ -1759,13 +1775,11 @@ export class AraraScene {
 
         if ((h.kind === 'bounce_awning' || h.kind === 'awning') && bounceIdx < BOUNCE_CAPACITY) {
           const w = h.right - h.left;
-          const hx = center(h.s) + (h.left + h.right) * 0.5;
           const drop = this.reduced ? 0 : canopyDrop(h.s + targetLap * LENGTH, this.bounceS, a.time - this.bounceAt);
           const top = h.kind === 'awning' ? 2.09 : 1.69;
-          this.scratch.position.set(hx, h.y + top - drop - worldS * SLOPE, -worldS);
-          this.scratch.rotation.set(Math.atan(SLOPE), -Math.atan((center(h.s + 1) - center(h.s - 1)) * 0.5), 0);
-          this.scratch.scale.set(w / 2.2, 1 - drop, h.depth / 2.4);
-          this.scratch.updateMatrix();
+          placeRoofInstance(
+            this.scratch.matrix, h, worldS, top - drop, w / 2.2, 1 - drop, h.depth / 2.4,
+          );
           this.bounceMesh.setMatrixAt(bounceIdx++, this.scratch.matrix);
         }
 
@@ -1773,19 +1787,18 @@ export class AraraScene {
           const im = this.procHazardMeshes.get(h.kind);
           const count = this.procHazardCounts.get(h.kind) ?? 0;
           if (im && count < PROC_HAZARD_CAPACITY) {
-            const hx = center(h.s) + (h.left + h.right) * 0.5;
             const w = h.right - h.left;
-            const yaw = -Math.atan((center(h.s + 1) - center(h.s - 1)) * 0.5);
-            this.scratch.position.set(hx, h.y - worldS * SLOPE, -worldS);
-            this.scratch.rotation.set(0, yaw, 0);
-            if (h.kind === 'vault') this.scratch.scale.set(w / 2.8, 1, h.depth / 1.6);
-            else if (h.kind === 'tank') this.scratch.scale.set(w / 5.0, 1, w / 5.0);
-            else if (h.kind === 'hurdle') this.scratch.scale.set(w / 4.8, 1, h.depth / 0.7);
-            else if (h.kind === 'pipe') this.scratch.scale.set(w / 4.8, 1, h.depth / 1.35);
-            else if (h.kind === 'awning') this.scratch.scale.set(w / 4.4, 1, h.depth / 1.7);
-            else if (h.kind === 'bounce_awning') this.scratch.scale.set(w / 2.2, 1, h.depth / 2.4);
-            else this.scratch.scale.set(1, 1, h.depth / 9);
-            this.scratch.updateMatrix();
+            let sx = 1;
+            let sz = h.depth / 9;
+            switch (h.kind) {
+              case 'vault': sx = w / 2.8; sz = h.depth / 1.6; break;
+              case 'tank': sx = sz = w / 5; break;
+              case 'hurdle': sx = w / 4.8; sz = h.depth / 0.7; break;
+              case 'pipe': sx = w / 4.8; sz = h.depth / 1.35; break;
+              case 'awning': sx = w / 4.4; sz = h.depth / 1.7; break;
+              case 'bounce_awning': sx = w / 2.2; sz = h.depth / 2.4; break;
+            }
+            placeRoofInstance(this.scratch.matrix, h, worldS, 0, sx, 1, sz);
             im.setMatrixAt(count, this.scratch.matrix);
             this.procHazardCounts.set(h.kind, count + 1);
             if (z < 35) this.groundProp(h, worldS);
@@ -1866,12 +1879,17 @@ export class AraraScene {
       this.speedLines.instanceMatrix.needsUpdate = true;
     }
 
-    // 2. Ink / Energy Ribbon Trail (1 DC, zero alocação)
-    if (
-      this.ribbonLastS < -500 ||
-      Math.abs(s - this.ribbonLastS) >= 0.42 ||
-      (lap > 0 && s < this.ribbonLastS)
-    ) {
+    // Duas pinceladas saem dos tênis só enquanto há impulso. Um salto
+    // de relógio ou a troca de origem nunca liga pontos de voltas distintas.
+    if (this.reduced || (boost <= 0 && overdrive <= 0 && multiplier < 2)) {
+      this.ribbonCount = 0;
+      this.ribbonMesh.visible = false;
+      return;
+    }
+    if ((lap > 0 && s < this.ribbonLastS) || Math.abs(s - this.ribbonLastS) > 1.9) {
+      this.ribbonCount = 0;
+    }
+    if (!this.ribbonCount || s - this.ribbonLastS >= 0.26) {
       this.ribbonLastS = s;
       for (let i = RIBBON_POINTS - 1; i > 0; i--) {
         this.ribbonRingX[i] = this.ribbonRingX[i - 1]!;
@@ -1897,29 +1915,30 @@ export class AraraScene {
           : boost > 0 || multiplier >= 3
             ? this.scratchColorC
             : this.scratchColorA;
-      const baseWidth = overdrive > 0 ? 0.28 : boost > 0 ? 0.22 : 0.13;
-      for (let i = 0; i < RIBBON_POINTS; i++) {
-        const idx = Math.min(i, this.ribbonCount - 1);
-        const t = 1 - i / (RIBBON_POINTS - 1);
-        const hw = baseWidth * t;
-        const rx = this.ribbonRingX[idx]!;
-        const ry = this.ribbonRingY[idx]!;
-        const rz = this.ribbonRingZ[idx]!;
-        const v0 = i * 6;
-        this.ribbonPos[v0] = rx - hw;
-        this.ribbonPos[v0 + 1] = ry;
-        this.ribbonPos[v0 + 2] = rz;
-        this.ribbonPos[v0 + 3] = rx + hw;
-        this.ribbonPos[v0 + 4] = ry;
-        this.ribbonPos[v0 + 5] = rz;
-
-        this.ribbonCol[v0] = tint.r * t;
-        this.ribbonCol[v0 + 1] = tint.g * t;
-        this.ribbonCol[v0 + 2] = tint.b * t;
-        this.ribbonCol[v0 + 3] = tint.r * t;
-        this.ribbonCol[v0 + 4] = tint.g * t;
-        this.ribbonCol[v0 + 5] = tint.b * t;
+      const width = overdrive > 0 ? 0.098 : boost > 0 ? 0.064 : 0.043;
+      for (let i = 0; i < this.ribbonCount; i++) {
+        const t = 1 - i / (this.ribbonCount - 1);
+        const rx = this.ribbonRingX[i]!;
+        const ry = this.ribbonRingY[i]!;
+        const rz = this.ribbonRingZ[i]!;
+        for (let j = 0; j < 4; j++) {
+          const side = j < 2 ? -1 : 1;
+          const edge = (j & 1) === 0 ? -1 : 1;
+          const index = i * 4 + j;
+          const spread = 0.23 + (1 - t) * (side > 0 ? 0.39 : 0.24);
+          const pos = index * 3;
+          this.ribbonPos[pos] = rx + side * spread + edge * width * t;
+          this.ribbonPos[pos + 1] = ry - 0.18 * t + edge * side * width * t * 0.68;
+          this.ribbonPos[pos + 2] = rz + 0.31;
+          const color = index * 4;
+          const glow = edge === side ? 0.44 : 0;
+          this.ribbonCol[color] = tint.r + glow;
+          this.ribbonCol[color + 1] = tint.g + glow;
+          this.ribbonCol[color + 2] = tint.b + glow;
+          this.ribbonCol[color + 3] = t * (side === 1 ? 1 : 0.79);
+        }
       }
+      this.ribbonGeo.setDrawRange(0, (this.ribbonCount - 1) * 12);
       (this.ribbonGeo.getAttribute('position') as T.BufferAttribute).needsUpdate = true;
       (this.ribbonGeo.getAttribute('color') as T.BufferAttribute).needsUpdate = true;
     }
@@ -2210,7 +2229,7 @@ export class AraraScene {
         }
         if (part.street && part.mesh instanceof SceneryMesh) {
           part.mesh.setDetail(z, compact);
-          part.mesh.castShadow = z < 28 && quality.tier === 'ultra';
+          part.mesh.castShadow = z < 26 && (quality.tier === 'ultra' || quality.tier === 'high');
         }
       }
     }
@@ -2246,6 +2265,8 @@ export class AraraScene {
       1,
       quality.outlineEnabled,
       this.resolveAthletePose(a, true),
+      this.transientPoseStart,
+      this.spinDirection,
     );
     if (rivalVisible) {
       const overlap = clamp(Math.abs(a.x - b.x) * 0.75 + Math.max(0, gap) * 0.36, 0.2, 1);
@@ -2255,10 +2276,10 @@ export class AraraScene {
     }
 
     // Mundo vivo: trem sob o abismo, araras, bondinho e varais.
-    this.train.visible = s < 96;
+    this.train.visible = s >= 28 && s < 96;
     if (this.train.visible) {
       const elapsed = lap ? (s - 48) / a.speed : race.trainAt < 0 ? -1 : a.time - race.trainAt;
-      this.train.position.set((elapsed - 1.56) * 15, -6.23 - 79 * SLOPE, -79);
+      this.train.position.set((elapsed - 1.85) * 15, -6.23 - VIADUCT_S * SLOPE, -VIADUCT_S);
     }
 
     this.macaws.mesh.visible = !compact || quality.tier === 'low';

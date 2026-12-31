@@ -16,7 +16,15 @@ O fork legado de três faixas (`?classic=1` / `WorldRenderer` / `GameApp`) foi a
 
 [Ensaios da lona](../../game/src/render/arara-roofs.test.ts) verificam repouso, compressão, retorno e correspondência com o metro absoluto do contato mesmo nas voltas procedurais. São testes locais de simulação. A aceitação do gesto pelo jogador continua pendente.
 
-### Métricas verificadas em proxy headless (31/12/2026)
+### Enquadramento, arte e gesto em 31/12/2026
+
+A câmera usa o campo de visão e a proporção real da área de jogo para limitar o corte do atleta no salto, no mural e na rede. A inclinação acompanha as curvas e a tinta aparece nas bordas dos pés só com impulso ou sequência. O cenário aproxima a torre, a baía e o trem da vista do corredor. As penas no piso, as jardineiras, os cachos de flores, as fichas e o equipamento do atleta são geometria procedural. A animação segue a fase de contato e recuperação da passada. Giro e rolamento usam o tempo desde o gesto.
+
+- O centro da ponte curta determina qual das duas lajes existe. A borda esquerda de **ambas** era negativa. Isso exibia piso inexistente entre 131 e 136 m. A arte de entrada acompanha a peça de colisão nas variantes e as rampas conservam as setas inclinadas.
+- No ensaio de 31/12 com Chromium no Windows, o atleta soma 7.152 triângulos com contorno e 15 chamadas de desenho. O pico nas capturas 08–24 foi de 78.144 triângulos e 92 chamadas. O ensaio de tempo separado em alta retornou p95 de 14,0 ms em 30 quadros da partida. O valor é de desktop, sem validade para o gate em aparelho.
+- Para repetir as poses, usar `node game/scripts/visual-qa.mjs` após o build. As capturas 02–04 agora avançam 38, 20, 10 e 8 passos entre os comandos, sem depender da taxa de quadros. A 06 usa a posição fixa após 8 passos. A 07 é uma simulação do pôster. Usar `--native-gl --timing` separadamente para o tempo do navegador. `FLOWSTATE_QA_BUILD` e `FLOWSTATE_QA_OUTPUT` permitem apontar para uma compilação de referência e sua pasta de evidências, relativas a `game/`.
+
+### Métricas históricas verificadas em proxy headless (31/12/2026)
 
 | Verificação | Resultado medido | Orçamento / Contrato |
 |---|---|---|

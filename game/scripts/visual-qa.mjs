@@ -29,8 +29,8 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const GAME_DIR = path.resolve(__dirname, '..');
-const DIST_DIR = path.join(GAME_DIR, 'dist');
-const ARTIFACTS_DIR = path.join(GAME_DIR, 'qa-artifacts');
+const DIST_DIR = path.resolve(GAME_DIR, process.env.FLOWSTATE_QA_BUILD || 'dist');
+const ARTIFACTS_DIR = path.resolve(GAME_DIR, process.env.FLOWSTATE_QA_OUTPUT || 'qa-artifacts');
 
 const VIEWPORT_WIDTH = 390;
 const VIEWPORT_HEIGHT = 844;
@@ -756,18 +756,16 @@ async function main() {
     );
     const titleMetrics = await readDebugMetrics(cdp);
 
-    // 2. Deterministic run (seed 42)
-    await cdp.evaluate(`
-      (() => {
-        const dbg = window.__FLOWSTATE_DEBUG__;
-        if (dbg && typeof dbg.startRun === 'function') {
-          dbg.startRun(42);
-          return true;
-        }
-        return false;
-      })()
-    `);
-    await sleep(1500);
+    // Mesma distância e mesma passada em GPU, SwiftShader e na build de referência.
+    // O relógio da simulação fica parado entre gestos. Medição de tempo usa --timing.
+    const run = (code) => cdp.evaluate(
+      '(() => { const d = window.__FLOWSTATE_DEBUG__; ' + code + ' })()',
+    );
+    const step = (ticks) => run('d.stepSimulation(' + ticks + '); return d.getSnapshot()');
+    await cdp.evaluate('document.fonts.ready.then(() => true)');
+    await run('d.freeze(true); d.startRun(42)');
+    const running = await step(38);
+    if (running.locomotion !== 'run') throw new Error('Não chegou à passada de referência');
     await waitForRafFrames(cdp, 3);
     const runPngB64 = await capturePngBase64(cdp);
     writePngFromBase64(
@@ -777,7 +775,8 @@ async function main() {
 
     // 3. Jump action
     await triggerGesture(cdp, 'swipe_up', 'ArrowUp');
-    await sleep(220);
+    const leaping = await step(20);
+    if (leaping.locomotion !== 'jump' || leaping.y < 1) throw new Error('O salto não saiu');
     await waitForRafFrames(cdp, 2);
     const jumpPngB64 = await capturePngBase64(cdp);
     writePngFromBase64(
@@ -785,11 +784,11 @@ async function main() {
       jumpPngB64,
     );
 
-    // 4. Lane shift + slide/fast-fall action
+    // 4. Deslocamento contínuo, giro e queda
     await triggerGesture(cdp, 'swipe_right', 'ArrowRight');
-    await sleep(160);
+    await step(10);
     await triggerGesture(cdp, 'swipe_down', 'ArrowDown');
-    await sleep(160);
+    const falling = await step(8);
     await waitForRafFrames(cdp, 2);
     const actionPngB64 = await capturePngBase64(cdp);
     writePngFromBase64(
@@ -862,14 +861,10 @@ async function main() {
     // Um único dedo dirige, sustenta a parede e salta. Avançar somente a
     // simulação elimina a variação de FPS do SwiftShader entre as máquinas.
     const checkpoints = [];
-    const run = (code) => cdp.evaluate(
-      '(() => { const d = window.__FLOWSTATE_DEBUG__; ' + code + ' })()',
-    );
     const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', {
       type,
       touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }],
     });
-    const step = (ticks) => run('d.stepSimulation(' + ticks + '); return d.getSnapshot()');
     const capture = async (pathName, maxTris = MAX_TRIANGLES) => {
       await waitForRafFrames(cdp, 2);
       const { drawCalls, triangles, snapshot } = await readDebugMetrics(cdp);
@@ -1212,11 +1207,12 @@ async function main() {
       metrics: {
         drawCalls,
         triangles,
-        fpsAvg: finalMetrics.fpsAvg,
-        frameMsP95: finalMetrics.frameMsP95,
+        fpsAvg: null,
+        frameMsP95: null,
         heapUsedMb: finalMetrics.heapUsedMb,
         currentTier: finalMetrics.currentTier,
       },
+      poses: { running, leaping, falling },
       snapshot: finalMetrics.snapshot,
       checkpoints,
       memoryInvariance: { before: memBefore, after: memAfter },
@@ -1259,8 +1255,7 @@ async function main() {
     console.log(
       `Triangles:  ${triangles ?? 'N/A'} (budget <= ${MAX_TRIANGLES})`,
     );
-    console.log(`FPS avg:    ${finalMetrics.fpsAvg ?? 'N/A'}`);
-    console.log(`Frame p95:  ${finalMetrics.frameMsP95 ?? 'N/A'} ms`);
+    console.log('Simulação em passos fixos. Para medir tempo, use --timing.');
     console.log(`Heap used:  ${finalMetrics.heapUsedMb ?? 'N/A'} MB`);
     console.log(
       `Errors:     console=${consoleErrors.length}, exceptions=${exceptions.length}, log=${logErrors.length}`,

@@ -78,6 +78,14 @@ export class Batch {
   quad(a: V, b: V, c: V, d: V, color: number, light = 1) {
     const n = this.pos.length / 3;
     albedo(this.color.setHex(color));
+    // Duas massas de cor na própria alvenaria. A sombra pintada recebe
+    // normalmente a luz do sol e os reflexos da sonda do bairro.
+    if (light < 0.8) {
+      const dark = light < 0.48;
+      this.color.r *= dark ? 0.51 : 0.82;
+      this.color.g *= dark ? 0.62 : 0.83;
+      this.color.b = Math.min(0.89, this.color.b * 1.08 + (dark ? 0.026 : 0.006));
+    }
     const u = finishU(surface(color));
     const lo = Math.min(a[1], b[1], c[1], d[1]),
       hi = Math.max(a[1], b[1], c[1], d[1]);
