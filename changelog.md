@@ -8,7 +8,7 @@ Deixar o repositório pronto para outro agente continuar sem perda de contexto a
 ### Problems Faced & Fixes
 1. **Contexto do time só em pasta scratch (volátil)** — copiado para `docs/04-production/handoff/` (SPEC, revisão, baseline, gate M0, peers, relatórios).
 2. **Trabalho M0–M2 não commitado** — salvo em branch local `feat/m0-m2-integrated-wip` (sem push/merge).
-3. **Node ausente do PATH** — testes não puderam ser re-rodados nesta sessão; registrado em `HANDOFF.md` como primeira ação.
+$14. **Agente seguinte sem contexto de chat** — criado `docs/04-production/handoff/PROMPT-AGENTE.md` (prompt autocontido para ChatGPT/Codex ou outro agente: leitura obrigatória, estado, regras, ordem de trabalho e rotina de atualização do handoff).
 
 Ver `HANDOFF.md`.
 
