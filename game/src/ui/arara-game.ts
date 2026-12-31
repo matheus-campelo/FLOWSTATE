@@ -733,7 +733,7 @@ export function playArara(root: HTMLElement) {
     oldModality = '';
     oldOverdrive = '';
     oldLastMove = '';
-    oldQteActive = false;
+    oldQteLabel = '';
     qtePrompt.hidden = true;
     comboPill.hidden = true;
     flash.textContent = '';
@@ -960,7 +960,7 @@ export function playArara(root: HTMLElement) {
     oldModality = '',
     oldOverdrive = '',
     oldLastMove = '',
-    oldQteActive = false;
+    oldQteLabel = '';
 
   function draw() {
     const modality = zoneDirector.currentModality;
@@ -1081,8 +1081,9 @@ export function playArara(root: HTMLElement) {
 
     // Diegetic QTE Prompt Overlay (suporta tanto QTE de transição quanto setpiece local)
     const activeQte = transitionQte ? zoneDirector.qte : ap.qte;
-    if (activeQte.active !== oldQteActive) {
-      oldQteActive = activeQte.active;
+    const nextLabel = activeQte.active ? activeQte.label : '';
+    if (nextLabel !== oldQteLabel) {
+      oldQteLabel = nextLabel;
       qtePrompt.hidden = !activeQte.active;
       if (activeQte.active) {
         const prompt = formatQteGesturePrompt(activeQte.promptGesture);

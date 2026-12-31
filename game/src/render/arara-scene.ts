@@ -55,6 +55,7 @@ import {
 import {
   arch,
   bounceCanopyGeometry,
+  canopyDrop,
   coinGeometry,
   flowOrbGeometry,
   hazard,
@@ -562,8 +563,8 @@ export class AraraScene {
   private readonly coinMesh: T.InstancedMesh;
   private readonly orbMesh: T.InstancedMesh;
   private readonly bounceMesh: T.InstancedMesh;
-  private readonly bounceTimers = new Float32Array(BOUNCE_CAPACITY);
-  private readonly bounceKeys = new Int32Array(BOUNCE_CAPACITY);
+  private bounceAt = -1;
+  private bounceS = -Infinity;
 
   // Instanced procedural hazards for lap >= 1 (0 DC on lap 0, <= 8 DC on lap >= 1).
   private readonly procHazardMeshes = new Map<PropKind, T.InstancedMesh>();
@@ -711,7 +712,6 @@ export class AraraScene {
     this.bounceMesh.frustumCulled = false;
     this.bounceMesh.castShadow = true;
     this.bounceMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    this.bounceKeys.fill(-1);
 
     for (let i = 0; i < PROC_KINDS.length; i++) {
       const kind = PROC_KINDS[i]!;
@@ -866,7 +866,7 @@ export class AraraScene {
     for (let i = 0; i < base.hazards.length; i++) {
       const h = base.hazards[i]!;
       const b = new Batch();
-      hazard(b, h, false);
+      hazard(b, h);
       const halfSpan = Math.max(3, h.depth * 0.5 + 1.5);
       this.add(h.s - halfSpan, h.s + halfSpan, b.mesh(this.material), 0, 0, h);
     }
@@ -904,27 +904,11 @@ export class AraraScene {
       }),
       a.eventBus.on('player:vault', (ev) => {
         if (ev.obstacleKind === 'bounce_awning') {
-          this.triggerBounceNear(a.distance);
+          this.bounceS = a.distance;
+          this.bounceAt = a.time;
         }
       }),
     );
-  }
-
-  private triggerBounceNear(worldS: number) {
-    const key = Math.round(worldS);
-    let freeIdx = -1;
-    for (let i = 0; i < BOUNCE_CAPACITY; i++) {
-      if (this.bounceTimers[i]! > 0 && Math.abs(this.bounceKeys[i]! - key) < 5) {
-        this.bounceTimers[i] = 0.48;
-        return;
-      }
-      if (freeIdx < 0 && this.bounceTimers[i]! <= 0) {
-        freeIdx = i;
-      }
-    }
-    const slot = freeIdx >= 0 ? freeIdx : 0;
-    this.bounceKeys[slot] = key;
-    this.bounceTimers[slot] = 0.48;
   }
 
   private groundProp(h: Hazard, distance: number) {
@@ -1011,8 +995,8 @@ export class AraraScene {
     this.ribbonPos.fill(0);
     this.ribbonCol.fill(0);
     this.ribbonMesh.visible = false;
-    this.bounceTimers.fill(0);
-    this.bounceKeys.fill(-1);
+    this.bounceAt = -1;
+    this.bounceS = -Infinity;
     this.speedLines.visible = false;
     this.paletteModality = 'parkour';
     this.activeRenderModality = 'parkour';
@@ -1726,18 +1710,10 @@ export class AraraScene {
     this.cam.updateProjectionMatrix();
   }
 
-  private updateCollectiblesAndProps(race: AraraRace, far: number, dt: number) {
+  private updateCollectiblesAndProps(race: AraraRace, far: number) {
     const a = race.player;
     const s = a.local;
     const lap = a.lap;
-
-    for (let i = 0; i < BOUNCE_CAPACITY; i++) {
-      if (this.bounceTimers[i]! > 0) {
-        this.bounceTimers[i] = Math.max(0, this.bounceTimers[i]! - dt);
-        if (this.bounceTimers[i] === 0) this.bounceKeys[i] = -1;
-      }
-    }
-
     let coinIdx = 0;
     let orbIdx = 0;
     let bounceIdx = 0;
@@ -1779,24 +1755,16 @@ export class AraraScene {
         const h = course.hazards[i]!;
         const worldS = h.s + lapStartS;
         const z = worldS - s;
-        if (z < -3.9 || z > far) continue;
+        if (z < -3.9 - h.depth * 0.5 || z > far) continue;
 
-        if (h.kind === 'bounce_awning' && bounceIdx < BOUNCE_CAPACITY) {
+        if ((h.kind === 'bounce_awning' || h.kind === 'awning') && bounceIdx < BOUNCE_CAPACITY) {
           const w = h.right - h.left;
           const hx = center(h.s) + (h.left + h.right) * 0.5;
-          const key = Math.round(worldS);
-          let bt = 0;
-          for (let k = 0; k < BOUNCE_CAPACITY; k++) {
-            if (this.bounceTimers[k]! > 0 && Math.abs(this.bounceKeys[k]! - key) < 3) {
-              bt = this.bounceTimers[k]!;
-              break;
-            }
-          }
-          const squash =
-            bt > 0 ? 1 - Math.sin((0.48 - bt) * 20) * Math.exp(-(0.48 - bt) * 6) * 0.42 : 1;
-          this.scratch.position.set(hx, h.y + 1.72 * squash - worldS * SLOPE, -worldS);
-          this.scratch.rotation.set(0, 0, 0);
-          this.scratch.scale.set(w / 2.2, squash, h.depth / 2.4);
+          const drop = this.reduced ? 0 : canopyDrop(h.s + targetLap * LENGTH, this.bounceS, a.time - this.bounceAt);
+          const top = h.kind === 'awning' ? 2.09 : 1.69;
+          this.scratch.position.set(hx, h.y + top - drop - worldS * SLOPE, -worldS);
+          this.scratch.rotation.set(Math.atan(SLOPE), -Math.atan((center(h.s + 1) - center(h.s - 1)) * 0.5), 0);
+          this.scratch.scale.set(w / 2.2, 1 - drop, h.depth / 2.4);
           this.scratch.updateMatrix();
           this.bounceMesh.setMatrixAt(bounceIdx++, this.scratch.matrix);
         }
@@ -2232,7 +2200,9 @@ export class AraraScene {
       }
 
       part.mesh.visible = z < far && part.end + offset * LENGTH > s - 9 && matchesVariant;
-      if (part.obstacle && z < -3.9) part.mesh.visible = false;
+      if (part.obstacle && part.obstacle.s + part.obstacle.depth * 0.5 + offset * LENGTH < s - 3.9) {
+        part.mesh.visible = false;
+      }
       if (part.mesh.visible) {
         placeLap(part.mesh, offset);
         if (part.obstacle && z < 35) {
@@ -2245,7 +2215,7 @@ export class AraraScene {
       }
     }
 
-    this.updateCollectiblesAndProps(race, far, dt);
+    this.updateCollectiblesAndProps(race, far);
 
     this.contacts.visible = this.contacts.count > 0;
     if (this.contacts.visible) this.contacts.instanceMatrix.needsUpdate = true;

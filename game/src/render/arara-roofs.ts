@@ -154,7 +154,7 @@ export function roof(b: Batch, r: Roof) {
   }
 }
 
-export function hazard(b: Batch, h: Hazard, includeBounceCanopy = true) {
+export function hazard(b: Batch, h: Hazard) {
   const { s, left: l, right: r, depth: d, y } = h,
     x = (l + r) / 2,
     w = r - l;
@@ -217,28 +217,20 @@ export function hazard(b: Batch, h: Hazard, includeBounceCanopy = true) {
       b.pole([xx, y, s + d * 0.35], [xx, y + 1.68, s + d * 0.35], 0.065, ink);
     }
     b.box(x, y + 0.04, s, w, 0.08, d * 0.9, teal);
-    if (includeBounceCanopy) {
-      const stripes = Math.max(3, Math.round(w / 0.48));
-      const sw = w / stripes;
-      for (let i = 0; i < stripes; i++) {
-        const col = i % 3 === 0 ? teal : i % 3 === 1 ? sun : chalk;
-        b.box(l + (i + 0.5) * sw, y + 1.74, s, sw * 0.96, 0.16, d, col);
-      }
-      b.box(x, y + 1.64, s, w + 0.1, 0.08, d + 0.08, coral);
-      arrow(b, x, y + 1.85, s - d / 2 - 0.02, Math.min(1.2, w * 0.6), true);
+    // A lona tem animação própria. Mostra a direção do impulso já na frente.
+    b.box(x, y + 1.28, s - d * 0.36, w * 0.94, 0.59, 0.1, ink);
+    arrow(b, x, y + 1.26, s - d * 0.36 - 0.06, Math.min(1.2, w * 0.62), true);
+    for (const side of [-1, 1]) {
+      const xx = x + side * w * 0.42;
+      b.box(xx, y + 1.28, s - d * 0.36 - 0.07, 0.09, 0.46, 0.06, sun);
     }
   } else if (h.kind === 'awning') {
     // Toldo de mercado colorido com postes finos laterais (slide por baixo / quique por cima).
     for (const xx of [l, r]) {
       b.box(xx, y + 1.02, s, 0.12, 2.04, 0.18, ink);
     }
-    const stripes = Math.max(4, Math.round(w / 0.55));
-    const sw = w / stripes;
-    for (let i = 0; i < stripes; i++) {
-      const col = i % 2 === 0 ? coral : chalk;
-      b.box(l + (i + 0.5) * sw, y + 1.92, s, sw * 0.98, 0.24, d, col);
-    }
-    b.box(x, y + 1.48, s, w, 0.16, d + 0.04, ink);
+    b.box(x, y + 1.56, s, w, 0.46, d, ink);
+    b.box(x, y + 1.32, s, w, 0.08, d + 0.03, coral);
     for (let a = l + 0.7; a < r - 0.35; a += 1.4) {
       arrow(b, a, y + 1.56, s - d / 2 - 0.02, 1.05, false);
     }
@@ -288,17 +280,27 @@ export function streetArtCue(b: Batch, cue: StreetArtCue) {
   }
 }
 
+/** Deslocamento da lona relativo ao centro. Relógio e distância absolutos
+ * evitam trocar de toldo na emenda e avançar a animação enquanto o jogo pausa. */
+export function canopyDrop(centerS: number, impactS: number, ageSec: number): number {
+  if (ageSec < 0 || ageSec >= 0.48 || Math.abs(centerS - impactS) > 1.5) return 0;
+  return Math.sin(ageSec * 22) * Math.exp(-ageSec * 7.5) * 0.52;
+}
+
 export function bounceCanopyGeometry(): T.BufferGeometry {
   const b = new Batch(false);
-  const w = 2.2;
-  const d = 2.4;
-  const stripes = 5;
-  const sw = w / stripes;
+  const stripes = 7;
+  const w = 2.2 / stripes;
   for (let i = 0; i < stripes; i++) {
-    const col = i % 3 === 0 ? teal : i % 3 === 1 ? sun : chalk;
-    b.box(-w * 0.5 + (i + 0.5) * sw, 0, 0, sw * 0.96, 0.18, d, col);
+    const l = -1.1 + w * i, r = l + w;
+    const col = i % 2 ? chalk : i === 0 || i === 6 ? sun : teal;
+    // Lona dobrada com saia recortada e costura escura.
+    b.quad([l, 0, -1.2], [r, 0, -1.2], [r, 0.16, 0.4], [l, 0.16, 0.4], col);
+    b.quad([l, 0.16, 0.4], [r, 0.16, 0.4], [r, 0, 1.2], [l, 0, 1.2], col, 0.8);
+    b.quad([l, 0, -1.2], [l + 0.025, -0.19, -1.23], [r - 0.025, -0.19, -1.23], [r, 0, -1.2], col, 0.74);
+    b.box((l + r) / 2, -0.19, -1.23, w - 0.035, 0.035, 0.028, ink);
   }
-  b.box(0, -0.1, 0, w + 0.1, 0.08, d + 0.08, coral);
+  b.box(0, -0.015, 0, 2.25, 0.075, 2.38, ink);
   const dummy = new T.MeshBasicMaterial();
   const m = b.mesh(dummy);
   dummy.dispose();
@@ -338,7 +340,7 @@ export function hazardPrototypeGeometry(kind: Hazard['kind']): T.BufferGeometry 
   } else if (kind === 'awning') {
     hazard(b, { kind: 'awning', s: 0, left: -2.2, right: 2.2, depth: 1.7, y: 0 });
   } else if (kind === 'bounce_awning') {
-    hazard(b, { kind: 'bounce_awning', s: 0, left: -1.1, right: 1.1, depth: 2.4, y: 0 }, false);
+    hazard(b, { kind: 'bounce_awning', s: 0, left: -1.1, right: 1.1, depth: 2.4, y: 0 });
   } else if (kind === 'grind_rail') {
     hazard(b, { kind: 'grind_rail', s: 0, left: -0.45, right: 0.45, depth: 9, y: 0 });
   } else {

@@ -54,6 +54,7 @@ export interface QteResolution {
 /** Presets reutilizáveis (zero alocação em corrida) para setpieces M0 e transições M1–M2. */
 export const QTE_PRESETS: Readonly<{
   readonly train_pass: QteTriggerConfig;
+  readonly train_duck: QteTriggerConfig;
   readonly mural_exit: QteTriggerConfig;
   readonly abyss_leap: QteTriggerConfig;
   readonly shortcut_overtake: QteTriggerConfig;
@@ -62,6 +63,18 @@ export const QTE_PRESETS: Readonly<{
   readonly transition_freeze: QteTriggerConfig;
   readonly transition_drop: QteTriggerConfig;
 }> = {
+  train_duck: {
+    qteId: 'train_pass',
+    kind: 'setpiece',
+    promptGesture: 'swipe_down',
+    label: 'POR BAIXO!',
+    trickName: 'Rasteira Expressa',
+    durationSec: 0.7,
+    timeScale: 0.65,
+    bonusFlow: 220,
+    bonusSpeedMps: 2.6,
+    hitStopSec: DEFAULT_MOVEMENT_CONTRACT.hitStopPerfectSec,
+  },
   train_pass: {
     qteId: 'train_pass',
     kind: 'setpiece',

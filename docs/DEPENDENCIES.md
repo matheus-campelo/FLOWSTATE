@@ -66,6 +66,7 @@ Qualquer asset binário ou procedural externo adicionado ao projeto deve cumprir
 | `env_rio.hdr` | Sonda de luz RGBE 512 × 256 gerada localmente por [bake-sky.mjs](../game/scripts/bake-sky.mjs) com céu, sol e reflexos do bairro | Próprio | FLOWSTATE | 29/12/2026 | No build |
 | Mapas de superfície e contato | Microtextura, normais, tabela ORM, emissão e decalque produzidos por [surface-maps.ts](../game/src/render/surface-maps.ts) | Próprio | FLOWSTATE | 29/12/2026 | Em memória |
 | `env_duelo-pbr.png`, `env_mural-pbr.png`, `env_mercado-pbr.png`, `char_atleta-pbr.png`, `env_classico-pbr.png` | Capturas dos dois modos em Chromium com qualidade Alta | Captura própria | FLOWSTATE | 29/12/2026 | Documentação |
+| Toldos do mercado e elásticos | Lona listrada, frente recortada e resposta ao impacto em [arara-roofs.ts](../game/src/render/arara-roofs.ts) e [arara-scene.ts](../game/src/render/arara-scene.ts). Desenho procedural produzido em código com assistência de IA | Próprio | FLOWSTATE | 31/12/2026 | Em memória |
 | Atletas, cidade, obstáculos, efeitos e áudio | Malhas e materiais Three.js em `arara-*.ts`, síntese WebAudio em `sfx-synth.ts` | Próprio | FLOWSTATE | 29/12/2026 | No build |
 | `env_duelo.png`, `env_mural-jogavel.png`, `env_mercado-jogavel.png`, `ui_abertura.png`, `char_atleta.png`, `voo-da-arara.mp4` | Capturas do jogo em Chromium e vídeo da simulação a 20 fps por FFmpeg, sem áudio | Captura própria | FLOWSTATE | 29/12/2026 | Documentação |
 

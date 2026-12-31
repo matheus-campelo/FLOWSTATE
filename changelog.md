@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · pousos, mural e mercado com resposta coerente — 2026-12-31
+
+- Toque e salto confirmam a claraboia na mesma janela. O salto antecipado do mural respeita o comando lateral e deixa a parede sem reencaixe. O mercado pede o gesto da linha baixa quando o jogador está sob o toldo.
+- Corrimão, lona e rolamento continuam o combo. Cada salto permite um giro. O tanque usa a folga mínima para evitar raspão falso antes do choque frontal. O toldo animado corresponde ao contato nas voltas seguintes.
+- Verificação local em 31/12, Windows e Chromium com GPU de desktop. Typecheck, lint, 184 testes, 31 verificações de solvabilidade, build, orçamento de 2.168.084 B e 24 capturas passaram. A medição em aparelho continua pendente.
+
 ## M0 · Direção e ações verticais da issue #4 — 2026-12-31
 
 O objetivo era dirigir com um polegar sem perder puxadas deliberadas. Na base `96c17e6`, o flick mudava a âncora usada pelo filtro de Y. A [bateria de replays](docs/04-production/m0-intencao.md) reproduziu ações verticais em 152/200 trajetos laterais e 40/200 divergências nos gestos deliberados. A separação das direções, o ganho progressivo de X, o rearmamento e a correção de cancelamento reduziram os dois contadores a zero nos mesmos casos. O teste físico continua pendente. Matheus autorizou o M0b isolado após estabilizar os controles, mantendo os marcos seguintes congelados.

@@ -153,7 +153,12 @@ export class Athlete {
   readonly snapshot: MutableRunnerSnapshot = createInitialRunnerSnapshot(0, true);
 
   private buffered: Action = '';
-  private bufferedGesture: GestureType | '' = '';
+  private tapLeft = 0;
+  private rollOnLanding = false;
+  private bankOnGround = false;
+  private leftMural = false;
+  private spun = false;
+  private readonly tankClearance = new Float32Array(COURSE_BITSET_CAPACITY).fill(Infinity);
   private ttl = 0;
   private bonus = 0;
   private vault = 0;
@@ -317,7 +322,9 @@ export class Athlete {
     this.grazeCount = 0;
     this.nearMissCount = 0;
     this.buffered = '';
-    this.bufferedGesture = '';
+    this.tapLeft = 0;
+    this.rollOnLanding = this.bankOnGround = this.leftMural = this.spun = false;
+    this.tankClearance.fill(Infinity);
     this.ttl = 0;
     this.bonus = 0;
     this.vault = 0;
@@ -449,6 +456,7 @@ export class Athlete {
     this.air = 1;
     this.bonus = bonus;
     this.buffered = '';
+    this.rollOnLanding = this.spun = false;
     this.slide = 0;
     this.railLeft = 0;
 
@@ -467,16 +475,22 @@ export class Athlete {
   clearInput() {
     this.controls.reset(this.x);
     this.buffered = '';
-    this.bufferedGesture = '';
+    this.tapLeft = 0;
     this.ttl = 0;
   }
 
   /** Submete um gesto discreto diretamente ao QTE ativo (sem matar em erro). */
   submitQteGesture(gesture: GestureType): boolean {
     if (!this.qte.active) return false;
+    const prompt = this.qte.promptGesture;
     const res = this.qte.submitGesture(gesture, this.combo, this.onBeat);
     if (!res.resolved) return false;
     if (res.outcome === 'hit') {
+      // O botão e o gesto usam a mesma física, inclusive durante o hit-stop.
+      if (this.qte.kind === 'setpiece') {
+        if (prompt === 'swipe_up') this.controls.action = 'jump';
+        if (prompt === 'swipe_down') this.controls.action = 'slide';
+      }
       this.flow = this.combo.flowScore;
       this.lastMove = res.trickName;
       if (res.bonusSpeedMps > this.boost) {
@@ -493,17 +507,20 @@ export class Athlete {
 
   private steer(course: AraraCourse, simDt: number) {
     const input = this.controls;
+    this.tapLeft = Math.max(0, this.tapLeft - DT);
     if (input.gesture) {
-      this.bufferedGesture = input.gesture;
-      if (this.qte.active) {
+      if (this.qte.active && input.gesture !== 'hold_start' && input.gesture !== 'hold_end') {
         this.submitQteGesture(input.gesture);
+      } else if (input.gesture === 'tap') {
+        this.tapLeft = profile.inputBufferSec;
       }
       // Manobras aéreas estilo skate por flick direcional no ar!
       if (
-        !this.grounded &&
+        !this.spun &&
         this.motion === 'jump' &&
         (input.gesture === 'swipe_left' || input.gesture === 'swipe_right')
       ) {
+        this.spun = true;
         const flipName = input.gesture === 'swipe_left' ? 'Giro 360° Esq' : 'Giro 360° Dir';
         this.combo.addTrick(flipName, 65, this.onBeat);
         this.lastMove = flipName;
@@ -515,9 +532,8 @@ export class Athlete {
       this.buffered = input.action;
       this.ttl = profile.inputBufferSec;
       input.action = '';
-    } else if ((this.ttl -= simDt) <= 0) {
+    } else if ((this.ttl -= DT) <= 0) {
       this.buffered = '';
-      this.bufferedGesture = '';
     }
 
     // Cancelamento fluido do vault ou saída de rail/zip.
@@ -565,24 +581,26 @@ export class Athlete {
       this.wallTime += simDt;
       const inExitWindow = this.local >= WALL_EXIT_MIN_S && this.local <= WALL_EXIT_MAX_S;
       const maxWallSec = Math.max(profile.wallRunDurationSec, 2.05);
-      if (
-        this.buffered === 'jump' ||
-        this.buffered === 'slide' ||
-        input.axis < 0 ||
-        input.target < 2.4 ||
-        this.local >= WALL_EXIT_MAX_S ||
-        this.wallTime >= maxWallSec
-      ) {
+      // O polegar pode antecipar o bico. Consome a puxada na primeira
+      // oportunidade válida, sem apagar a direção durante uma diagonal.
+      const toExit = WALL_EXIT_MIN_S - this.local;
+      const earlyJump = this.buffered === 'jump' && toExit > 0 && toExit <= this.speed * this.ttl;
+      const leave = this.buffered !== '' ||
+        (!inExitWindow && (input.axis < 0 || input.target < 2.4)) ||
+        this.local >= WALL_EXIT_MAX_S || this.wallTime >= maxWallSec;
+      if (!earlyJump && leave) {
         const launched = this.buffered === 'jump';
+        this.leftMural = true;
         // Wall-kick diagonal calibrado para aterrissar no meio da ponte [2.2, 5.6] (x_alvo ~ 3.4).
         const targetBridgeX = 3.4;
         this.vx = launched ? clamp((targetBridgeX - this.x) * 2.1, -4.6, -1.6) : -1;
         input.target = launched ? targetBridgeX : Math.min(input.target, 4.25);
         this.evWallEnd.durationSec = this.wallTime;
         this.eventBus.emit('player:wall_run_end', this.evWallEnd);
-        const bonusFlag = launched && inExitWindow ? 1 : launched ? 1 : -1;
+        const bonusFlag = launched ? (inExitWindow ? 1 : 0) : -1;
         if (launched && inExitWindow && this.qte.active && this.qte.qteId === 'mural_exit') {
           this.submitQteGesture('swipe_up');
+          input.action = '';
         }
         this.jump(
           launched ? profile.jumpVelocityMps : -7,
@@ -604,6 +622,8 @@ export class Athlete {
     this.x = clamp(this.x + this.vx * simDt, -limit, limit);
     if (input.axis) input.target = this.x;
 
+    if (this.tapLeft > 0 && this.grounded && this.tryManualSpeedVault(course, this.local)) return;
+
     // Pulo manual com coyote time + detecção de salto manual no topo de rampa!
     if (this.buffered === 'jump' && (this.grounded || this.air < profile.coyoteTimeSec)) {
       const s = this.local;
@@ -617,7 +637,7 @@ export class Athlete {
         this.applyBoost(2.5, 1.8, 'Salto longo');
         return;
       }
-      // Speed Vault ativo quando confirmar perto de uma claraboia (dz in [-1.45, -0.35]).
+      // O toque e o salto usam a mesma janela de confirmação na claraboia.
       if (this.tryManualSpeedVault(course, s)) {
         return;
       }
@@ -632,6 +652,7 @@ export class Athlete {
         this.eventBus.emit('player:slide', this.evSlide);
         this.signal('slide');
       } else if (this.motion === 'jump') {
+        this.rollOnLanding = this.vy <= 0 && this.y - this.floor <= 1.45;
         this.vy = -14;
         this.evSlide.isFastFall = true;
         this.eventBus.emit('player:slide', this.evSlide);
@@ -650,6 +671,7 @@ export class Athlete {
         this.vault = 0.36;
         this.motion = 'vault';
         this.air = 1;
+        this.tapLeft = 0;
         this.buffered = '';
         this.evVault.obstacleKind = 'vault_box';
         this.evVault.onBeat = this.onBeat;
@@ -666,9 +688,10 @@ export class Athlete {
 
   private checkSetpieceQtes(s: number) {
     // 1. Passagem do trem exatamente sobre o viaduto (s in [70, 79]) fora do wall-run
-    if ((this.qteFlags & 1) === 0 && s >= 70 && s <= 79 && this.motion !== 'wall') {
+    if ((this.qteFlags & 1) === 0 && s >= 70 && s <= 79 && this.x <= ABYSS_LEFT && !this.leftMural) {
       this.qteFlags |= 1;
-      this.qte.trigger(QTE_PRESETS.train_pass);
+      const lowLine = this.grounded && this.x < -1.1;
+      this.qte.trigger(lowLine ? QTE_PRESETS.train_duck : QTE_PRESETS.train_pass);
     }
     // 2. Saída ótima do mural (s in [75, 83])
     if ((this.qteFlags & 2) === 0 && this.motion === 'wall' && s >= WALL_EXIT_MIN_S && s <= 82) {
@@ -699,6 +722,7 @@ export class Athlete {
 
     // Entrada contínua tolerante no wall-run: s in [58, 76], x >= 2.85, y >= 0.35.
     if (
+      !this.leftMural &&
       this.motion !== 'wall' &&
       this.motion !== 'fall' &&
       s >= WALL_ENTRY_MIN_S &&
@@ -709,6 +733,7 @@ export class Athlete {
       this.vy >= -5
     ) {
       this.motion = 'wall';
+      this.rollOnLanding = false;
       this.wallTime = 0;
       this.vx = this.vy = 0;
       this.slide = 0;
@@ -725,11 +750,11 @@ export class Athlete {
       this.vault -= simDt;
       const arcY = 1.15 * Math.sin((Math.PI * Math.max(0, this.vault)) / 0.36);
       const baseFloor = Number.isFinite(this.floor) ? this.floor : 0;
-      this.y = Math.max(baseFloor, arcY);
+      this.y = baseFloor + arcY;
       if (this.vault <= 0) {
         this.motion = this.y > baseFloor + 0.05 ? 'jump' : 'run';
         if (this.motion === 'run') {
-          this.cashInCombo();
+          this.bankOnGround = true;
         }
       }
       return;
@@ -739,7 +764,10 @@ export class Athlete {
       this.y = this.floor;
       this.air = 0;
       this.slide = Math.max(0, this.slide - simDt);
-      if (this.slide === 0) this.motion = 'run';
+      if (this.slide === 0 && this.motion === 'slide') {
+        this.motion = 'run';
+        this.bankOnGround = true;
+      }
       return;
     }
 
@@ -772,9 +800,15 @@ export class Athlete {
 
       if (this.bonus === -1 || (s > 65 && s < 106 && this.y < -2)) {
         this.miss('full_wall', 0.15);
+      } else if (this.rollOnLanding) {
+        this.slide = profile.slideDurationSec;
+        this.motion = 'slide';
+        this.reward(1.8, 1.1, 'Rolamento', 55);
+        this.signal('slide');
       } else {
-        this.cashInCombo();
+        this.bankOnGround = true;
       }
+      this.rollOnLanding = this.spun = false;
       this.bonus = 0;
     }
 
@@ -815,6 +849,16 @@ export class Athlete {
     }
   }
 
+  private bounce(y: number): void {
+    this.y = y;
+    this.evVault.obstacleKind = 'bounce_awning';
+    this.evVault.onBeat = this.onBeat;
+    this.eventBus.emit('player:vault', this.evVault);
+    this.jump(14.5, 0, 'Toldo Elástico', 80);
+    this.applyBoost(2.0, 1.6, 'Toldo Elástico');
+    this.signal('vault');
+  }
+
   private collisions(course: AraraCourse, s: number) {
     for (let i = 0; i < course.hazards.length; i++) {
       if (getBit(this.crossedBits, i)) continue;
@@ -852,18 +896,12 @@ export class Athlete {
         const clearance = this.y - h.y;
         if (clearance >= -0.15 && clearance <= 2.35 && this.vy <= 6) {
           setBit(this.crossedBits, i);
-          this.y = h.y + 1.85;
-          this.evVault.obstacleKind = 'bounce_awning';
-          this.evVault.onBeat = this.onBeat;
-          this.eventBus.emit('player:vault', this.evVault);
-          this.jump(14.5, 0, 'Toldo Elástico', 80);
-          this.applyBoost(2.0, 1.6, 'Toldo Elástico');
-          this.signal('vault');
+          this.bounce(h.y + 1.85);
         }
         continue;
       }
 
-      // 3. Vault Skylight (Speed Vault/Kong no timing dz in [-1.45, -0.35]; contato passivo = stumble leve)
+      // 3. Claraboia. O Speed Vault ativo já foi resolvido em steer().
       if (h.kind === 'vault') {
         const halfD = h.depth * 0.5;
         if (dz < -1.45 || dz > halfD) continue;
@@ -871,27 +909,6 @@ export class Athlete {
         const clearance = this.y - h.y;
         if (clearance >= 0.78) {
           setBit(this.crossedBits, i);
-          continue;
-        }
-        // Speed Vault ativo quando há comando na janela [-1.45, -0.35]
-        if (
-          dz >= -1.45 &&
-          dz <= -0.35 &&
-          (this.buffered === 'jump' || this.bufferedGesture === 'tap')
-        ) {
-          setBit(this.crossedBits, i);
-          this.vault = 0.36;
-          this.motion = 'vault';
-          this.air = 1;
-          this.buffered = '';
-          this.bufferedGesture = '';
-          this.evVault.obstacleKind = 'vault_box';
-          this.evVault.onBeat = this.onBeat;
-          this.eventBus.emit('player:vault', this.evVault);
-          this.combo.addTrick('Speed Vault', 85, this.onBeat);
-          this.flow = this.combo.flowScore;
-          this.applyBoost(2.2, 1.6, 'Speed Vault');
-          this.signal('vault');
           continue;
         }
         // Contato passivo sem confirmação na claraboia: soft stumble (NUNCA morte instantânea!)
@@ -908,22 +925,25 @@ export class Athlete {
       if (h.kind === 'tank') {
         const radius = (h.right - h.left) * 0.5;
         const cx = (h.left + h.right) * 0.5;
-        const dist = Math.hypot(this.x - cx, dz);
-        const clearance = this.y - h.y;
-        if (clearance >= 3.2) continue;
-        if (dist <= radius + 0.35 && dist > radius + 0.02 && !getBit(this.nearMissBits, i)) {
-          setBit(this.nearMissBits, i);
-          this.registerNearMiss(dist - radius, obsKind);
+        if (dz < -radius - 0.35) continue;
+        // Todo choque frontal atravessa a casca antes do núcleo. Só classificar
+        // a passagem ao sair do raio evita prêmios e imunidade por um frame.
+        if (dz > radius + 0.35) {
+          setBit(this.crossedBits, i);
+          const gap = this.tankClearance[i]!;
+          if (gap <= 0.02) {
+            if (this.miss(obsKind, 0.02 - gap)) return;
+          } else if (gap <= 0.35) this.registerNearMiss(gap, obsKind);
+          continue;
         }
-        if (dist > radius + 0.02) continue;
-        setBit(this.crossedBits, i);
-        if (this.overdriveLeft > 0) continue;
-        if (dist >= radius - 0.14) {
-          if (this.miss(obsKind, radius + 0.02 - dist)) return;
-        } else {
+        if (this.y - h.y >= 3.2) continue;
+        const gap = Math.hypot(this.x - cx, dz) - radius;
+        if (this.overdriveLeft > 0 && gap <= 0.02) {
+          setBit(this.crossedBits, i);
+        } else if (gap < -0.14) {
           this.dieCause('frontal_collision', obsKind, 'Desvie do reservatório');
           return;
-        }
+        } else if (gap < this.tankClearance[i]!) this.tankClearance[i] = gap;
         continue;
       }
 
@@ -979,10 +999,7 @@ export class Athlete {
 
       // Toldo de mercado (awning): topo elástico quica, slide embaixo acelera!
       if (h.kind === 'awning' && clearance >= 1.65) {
-        this.y = h.y + 2.25;
-        this.jump(14.5, 0, 'Toldo Elástico', 80);
-        this.applyBoost(2.0, 1.5, 'Toldo Elástico');
-        this.signal('vault');
+        this.bounce(h.y + 2.25);
         continue;
       }
 
@@ -1090,12 +1107,9 @@ export class Athlete {
       }
     }
 
-    if (this.qte.active) {
-      this.qte.update(DT);
-    }
-
     const previousX = this.x;
     this.steer(course, simDt);
+    if (this.qte.active) this.qte.update(DT);
 
     // Deflexão lateral suave contra degrau de piso mais alto (em vez de travar vx = 0).
     if (
@@ -1139,6 +1153,8 @@ export class Athlete {
       this.collectedBits.fill(0);
       this.nearMissBits.fill(0);
       this.qteFlags = 0;
+      this.leftMural = false;
+      this.tankClearance.fill(Infinity);
     }
 
     this.time += DT;
@@ -1148,6 +1164,9 @@ export class Athlete {
       this.checkCollectibles(course, this.local);
       this.collisions(course, this.local);
     }
+    // Pousar na superfície de um elo ainda faz parte da mesma linha.
+    if (this.bankOnGround && this.grounded && !this.cause) this.cashInCombo();
+    this.bankOnGround = false;
     this.syncSnapshot();
   }
 }
