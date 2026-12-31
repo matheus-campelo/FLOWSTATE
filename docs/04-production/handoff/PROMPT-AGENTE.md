@@ -25,10 +25,9 @@ PASSO ZERO — LEIA ANTES DE QUALQUER AÇÃO (nesta ordem)
 ESTADO RESUMIDO
 - Abra a raiz que contém .git/, HANDOFF.md e game/. Confirme com
   git rev-parse --show-toplevel, git status -sb e git branch -vv.
-- Em 31/12/2026, main e origin/main estavam em 1fc768d. A integração de
-  b1e4f64 está na branch LOCAL feat/m0-m2-integrated-wip, sem push ou merge.
-  Confira o histórico com git log --oneline origin/main..HEAD. Veja o §6
-  de HANDOFF.md antes de trocar de branch ou integrar o PR #5.
+- Parta da main atualizada. O PR #5 define o roteiro v0.5. A integração de
+  b1e4f64 contém as quatro zonas experimentais. Comece pela issue #4 e
+  pelos critérios de controle e diferenciação do M0 em ROADMAP.md.
 - M0 (Voo da Arara): código passa no gate por proxy (nota 7,5); gate completo
   PENDENTE de dispositivo físico (Galaxy A54 / iPhone 12) e playtest humano.
 - M1 (skate) e M2 (surf+snowboard, 4 zonas): implementados e integrados, mas

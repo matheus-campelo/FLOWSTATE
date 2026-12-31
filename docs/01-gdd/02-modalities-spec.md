@@ -2,7 +2,7 @@
 
 > **M0 + M1 + M2 integrados (31/12/2026)** · Todas as 4 zonas ([Parkour](modalities/parkour.md) → [Skate](modalities/skate.md) → [Surf](modalities/surf.md) → [Snowboard](modalities/snowboard.md) → Parkour) operam em ciclo contínuo via `ZoneDirector` com QTEs não-letais (`"CRASH!"`, `"SPLASH!"`, `"FREEZE!"`, `"DROP!"`) sobre o motor unificado (`AraraScene` + `AraraAthlete` + `AdaptiveMusicMixer` 126 BPM).
 
-> Cada modalidade possui spec detalhada em `docs/01-gdd/modalities/`. Zona só avança de gate se a anterior passar na barra de qualidade.
+> As specs detalhadas estão em `docs/01-gdd/modalities/`. A abertura de cada zona depende do gate anterior. O experimento isolado M0b de parkour → skate requer autorização do Matheus e mantém os critérios do [roadmap](../../ROADMAP.md).
 
 ## 1. Parkour — cidade vertical (zona de abertura)
 Telhados, becos, andaimes, toldos elásticos, corrimões e fios. Direção contínua/faixas no eixo X, swipe cima salta / *speed vault* com timing, swipe baixo *slide / landing roll*, hold = *wall-run* com saída em *wall-kick* diagonal. Introduz a **cadeia inicial de combos de parkour** (*speed vault → wall-run → wall-kick → manobra aérea → roll/dive-to-slide boost*, empilhando multiplicador com *cash-in* no pouso limpo) e os **primeiros QTEs cinéticos não-letais** em setpieces de ápice (passagem sobre o trem, saída do mural, salto de abismo e atalhos). Sensação: seco, responsivo, vertical. É a mais legível — ensina a gramática gestual. **Marco: M0.**
@@ -24,7 +24,7 @@ Descida com powder (freia, spray), gelo (acelera, escorrega), saltos naturais, �
 | Surf → Snowboard | Tubo congela na foz gelada + QTE **"FREEZE!"** — transição "impossível" como assinatura visual |
 | Snowboard → Parkour | Viaduto/teleférico + QTE **"DROP!"** → desmonta correndo pelos telhados |
 
-Regras: cada transição (além de setpieces de ápice e atalhos/ultrapassagens) dispara um **QTE cinético curto e diegético em retrato** (swipe direcional, tap rítmico no timing ou hold-release) com câmera dinâmica, *hit-stop* curto (`40–50 ms`) e *slow-mo* leve opcional de leitura. **QTE e transição nunca matam por erro** — falhar entrega a linha padrão/lenta; acertar no timing dispara explosão de Flow/velocidade, anima manobra assinatura, estende o combo aberto e entrega o momento screenshot/clip. A troca de paleta da zona é o aviso visual (ver [art-bible.md](../02-art-and-audio/art-bible.md)).
+Regras: cada transição (além de setpieces de ápice e atalhos/ultrapassagens) dispara um **QTE cinético curto e diegético em retrato** (swipe direcional, tap rítmico no timing ou hold-release) com câmera dinâmica, *hit-stop* curto (`40–50 ms`) e *slow-mo* leve opcional de leitura. **QTE e transição nunca matam por erro** — falhar entrega a linha padrão/lenta; acertar no timing dispara explosão de Flow/velocidade, anima manobra assinatura, estende o combo aberto e entrega o momento screenshot/clip. A troca de paleta da zona é o aviso visual (ver [art-bible.md](../02-art-and-audio/art-bible.md)). **Continuidade jogável:** a passagem deve preservar estado de combo/Flow/momentum, com ao menos duas linhas/qualidades de entrada gerando distintas possibilidades no próximo esporte. Um erro de timing mantém uma linha de recuperação; a passagem não é uma cutscene ou troca cosmética.
 
 ## Tabela unificada de gestos, combos e transições (calibrada 29/12/2026)
 

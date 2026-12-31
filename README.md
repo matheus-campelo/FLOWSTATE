@@ -1,6 +1,6 @@
 # FLOWSTATE (nome provisório)
 
-> **Infinite runner mobile** onde a corrida nunca para — e o esporte muda no meio dela: **parkour** pelos telhados, **skate** na ladeira, **surf** na arrebentação, **snowboard** na montanha, numa corrida infinita só, com biomas se alternando sem loading. **A transição é o diferencial.** Visual cartunesco estilo **Hi-Fi Rush** (cel shading, contorno, saturação alta).
+> **Infinite runner mobile** onde a corrida nunca para — e o esporte muda no meio dela: **parkour** pelos telhados, **skate** na ladeira, **surf** na arrebentação, **snowboard** na montanha, numa corrida infinita só, com biomas se alternando sem loading. **Hipótese de diferencial: criar uma linha contínua de manobras, com combo, Flow e momentum atravessando esportes e mudando as possibilidades da próxima trajetória.** Visual cartunesco estilo **Hi-Fi Rush** (cel shading, contorno, saturação alta).
 
 **Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥38%, D7 ≥12%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
 
@@ -8,7 +8,7 @@
 
 Abra a raiz indicada por `git rev-parse --show-toplevel`. O jogo fica em `game/`. Use `git status -sb` para confirmar a branch e consulte o [guia de continuidade](HANDOFF.md#6-estado-do-git) antes de trocar de versão. Use branches na mesma pasta e mantenha backups e outros clones fora dela.
 
-Nesta integração local, `feat/m0-m2-integrated-wip` contém as quatro modalidades. A [main no GitHub](https://github.com/matheus-campelo/FLOWSTATE) ainda não contém essa integração. Os [gates do roadmap](ROADMAP.md) continuam valendo.
+A `main` reúne o roteiro v0.5 e a integração experimental das quatro modalidades. O [guia de continuidade](HANDOFF.md) indica a primeira tarefa do M0 e como verificar o jogo.
 
 ## M0 jogável · Voo da Arara
 
@@ -27,7 +27,7 @@ O protótipo abre nos telhados do Rio. Em **Duelo**, tente passar a rival local 
 
 Na primeira bifurcação, vá à esquerda e deslize sob o toldo, ou siga as setas da direita e pule da parede quando aparecer o bico da arara. **Revanche** mantém a semente.
 
-O teste humano e o desempenho no Galaxy A54 e no iPhone 12 seguem em aberto. A integração de skate, surf e snowboard é experimental até a aprovação dos respectivos gates.
+O skate, o surf e o snowboard já existem na integração experimental. A fase ativa é o M0. O [roadmap](ROADMAP.md) prioriza os controles em aparelho real e condiciona o experimento M0b à autorização do Matheus.
 
 ## Documentos principais
 - [Game Overview](docs/01-gdd/00-game-overview.md) — pitch, pilares, metas

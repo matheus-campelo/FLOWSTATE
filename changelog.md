@@ -1,5 +1,9 @@
 ﻿# Changelog — FLOWSTATE
 
+## Integração do roteiro v0.5 e continuidade no Codex — 2026-12-31
+
+O PR #5 definiu a prioridade dos controles e o experimento M0b. A integração concilia esses critérios com o código e as evidências já existentes de M1 e M2. README, ROADMAP e GDD distinguem implementação experimental de aprovação de marco. O HANDOFF e o prompt de continuidade orientam a próxima sessão a partir da `main`, com a issue #4 como primeira tarefa.
+
 ## [Organização local e conferência do GitHub] — 2026-12-31
 
 ### Objetivo
