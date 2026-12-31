@@ -23,17 +23,21 @@ PASSO ZERO — LEIA ANTES DE QUALQUER AÇÃO (nesta ordem)
 7. docs/01-gdd/ e docs/03-architecture/ (inclui mobile-performance.md e ADR 0001).
 
 ESTADO RESUMIDO
-- Repo: github.com/matheus-campelo/FLOWSTATE. main = origin/main (1fc768d).
-- Todo o trabalho M0–M2 está na branch LOCAL feat/m0-m2-integrated-wip
-  (commit b1e4f64), sem push e sem merge.
+- Abra a raiz que contém .git/, HANDOFF.md e game/. Confirme com
+  git rev-parse --show-toplevel, git status -sb e git branch -vv.
+- Em 31/12/2026, main e origin/main estavam em 1fc768d. A integração de
+  b1e4f64 está na branch LOCAL feat/m0-m2-integrated-wip, sem push ou merge.
+  Confira o histórico com git log --oneline origin/main..HEAD. Veja o §6
+  de HANDOFF.md antes de trocar de branch ou integrar o PR #5.
 - M0 (Voo da Arara): código passa no gate por proxy (nota 7,5); gate completo
   PENDENTE de dispositivo físico (Galaxy A54 / iPhone 12) e playtest humano.
 - M1 (skate) e M2 (surf+snowboard, 4 zonas): implementados e integrados, mas
   SEM revisão independente de gate.
 - M3 (meta-game, monetização, analytics, config remota) e M4 (soft launch, ASO,
   empacotamento nativo): NÃO iniciados.
-- Última verificação conhecida: tsc 0 erros, eslint 0 erros, vitest 25
-  arquivos / 149 testes OK. Não foi re-rodada depois da parada.
+- Verificação local de 31/12 após a consolidação (Windows, Node 22.23.5):
+  typecheck, lint, 149 testes em 25 arquivos, seleção de solvabilidade,
+  build e orçamento passaram. Ver changelog.md para resultados e aviso.
 
 REGRAS INEGOCIÁVEIS (resumo; texto completo em AGENTS.md)
 - Mobile first. 60 fps (p95 <= 16,7 ms), <= 150 draw calls, app <= 150 MB,
@@ -56,14 +60,16 @@ REGRAS INEGOCIÁVEIS (resumo; texto completo em AGENTS.md)
   enfrentados, como foram resolvidos) e a documentação afetada no mesmo commit.
 
 ORDEM DE TRABALHO
-1. Verificar: cd game; npm run typecheck; npm run lint; npx vitest run;
-   npm run budget. Corrigir o que falhar. Registrar o resultado no changelog.
-   (Ambiente Windows/PowerShell 5.1: sem &&; Node pode estar fora do PATH.)
-2. Rodar game/scripts/visual-qa.mjs e olhar os prints 01–24 (inclusive os
-   close-ups). Corrigir defeitos visuais.
-3. Gate M2: pedir revisão independente pela barra de qualidade; corrigir P1/P2.
-4. Só então M3, depois M4, sempre um de cada vez, escrevendo antes o critério
-   de matar/pivotar do marco.
+1. Retomar pelo gate pendente do M0. Conferir o ambiente em HANDOFF.md §8.
+   Para repetir a verificação dentro de game/, rodar em sequência:
+   npm run typecheck, npm run lint, npm test -- --run, npm run test:solvability,
+   npm run build e npm run budget. Registrar o resultado no changelog.
+2. Na raiz, rodar node game/scripts/visual-qa.mjs e revisar as capturas
+   01–24, inclusive os close-ups. Corrigir defeitos visuais.
+3. Respeitar a ordem de aprovação dos gates. O código experimental de M1
+   e M2 não substitui a validação de M0 nem a revisão independente.
+4. M3 e M4 dependem dos gates anteriores e dos critérios de matar/pivotar
+   escritos antes de cada marco.
 5. Pendências físicas (dispositivo real, playtest humano, soft launch com
    D1/D7/CPI): não simular — listar como pendentes para o Matheus.
 

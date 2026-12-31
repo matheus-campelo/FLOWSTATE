@@ -1,5 +1,23 @@
 ﻿# Changelog — FLOWSTATE
 
+## [Organização local e conferência do GitHub] — 2026-12-31
+
+### Objetivo
+Manter uma única raiz de trabalho e preservar a integração M0–M2, os commits anteriores e as evidências locais de QA.
+
+### Problemas e correções
+1. A raiz continha 218 arquivos idênticos aos de `9ed9c64`. O clone em `FLOWSTATE/` passou para a raiz com seu histórico, Git LFS, dependências em `game/` e capturas. A estrutura inicial foi arquivada fora do projeto com verificação SHA-256 e um bundle Git separado.
+2. O worktree `M0/` estava limpo e a branch acompanhava `origin/main`. Conferidas as seis árvores equivalentes, o histórico local ficou na tag `archive/m0-local-2026-12-31`. O worktree foi encerrado e a branch passou a acompanhar `origin/feat/m0-voo-da-arara-manobras` em `c4cfa9c`.
+3. O [guia de continuidade](HANDOFF.md) registra a branch ativa, a base publicada e o PR #5 pendente. O clone usa `pull.ff=only` localmente. O Node 22 portátil de `M0-tools` ficou fora do repositório. Nenhum push, merge ou novo marco.
+
+### Verificação local
+Em 31/12/2026, na raiz consolidada, Windows, Node 22.23.5 e npm 11.6.4, com as dependências existentes de `game/` em `b9ffe60`.
+
+- `git fsck`, `git lfs fsck`, `npm ls --depth=0`, typecheck e lint passaram.
+- Vitest passou em 25 arquivos, 149 testes. A seleção `test:solvability` passou nos 31 testes da própria suíte.
+- Build Vite e `budget` passaram com 2.167.295 bytes (2,067 MiB) no bundle web. Aviso do Vite para `vendor-three` com 629.891 bytes minificados.
+- O Vite respondeu HTTP 200 em localhost para a página, a entrada do jogo, a interface, o módulo de renderização e o ícone. Sem nova avaliação visual, medição em celular ou aprovação de gate.
+
 ## [Handoff — preparação para troca de agente] — 2026-12-31
 
 ### Goal

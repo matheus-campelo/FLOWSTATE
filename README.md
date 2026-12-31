@@ -4,6 +4,12 @@
 
 **Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥38%, D7 ≥12%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
 
+## Retomar o trabalho
+
+Abra a raiz indicada por `git rev-parse --show-toplevel`. O jogo fica em `game/`. Use `git status -sb` para confirmar a branch e consulte o [guia de continuidade](HANDOFF.md#6-estado-do-git) antes de trocar de versão. Use branches na mesma pasta e mantenha backups e outros clones fora dela.
+
+Nesta integração local, `feat/m0-m2-integrated-wip` contém as quatro modalidades. A [main no GitHub](https://github.com/matheus-campelo/FLOWSTATE) ainda não contém essa integração. Os [gates do roadmap](ROADMAP.md) continuam valendo.
+
 ## M0 jogável · Voo da Arara
 
 O protótipo abre nos telhados do Rio. Em **Duelo**, tente passar a rival local antes do arco de 360 m. Em **Livre**, faça a mesma rota sem oponente. A corrida continua nos dois modos, mesmo em segundo lugar.
@@ -17,11 +23,11 @@ O protótipo abre nos telhados do Rio. Em **Duelo**, tente passar a rival local 
 | Puxar para baixo | ↓ ou S | Deslizar ou descer no ar |
 | Tocar em pausa | P ou Esc | Pausar, continuar ou pedir revanche |
 
-**Ajustes → Qualidade** oferece Automática, Alta, Média e Baixa. O [renderizador compartilhado](docs/03-architecture/adr/0003-iluminacao-pbr.md) combina materiais físicos, luz de ambiente e sombras móveis com o contorno dos atletas.
+**Configurações → Qualidade** oferece Automática, Ultra, Alta, Média, Baixa e Mínima. O [renderizador compartilhado](docs/03-architecture/adr/0003-iluminacao-pbr.md) combina materiais físicos, luz de ambiente e sombras móveis com o contorno dos atletas.
 
-Na primeira bifurcação, vá à esquerda e deslize sob o toldo, ou siga as setas da direita e pule da parede quando aparecer o bico da arara. **Revanche** mantém a semente. A versão de três faixas continua em Ajustes ou em `?classic=1`.
+Na primeira bifurcação, vá à esquerda e deslize sob o toldo, ou siga as setas da direita e pule da parede quando aparecer o bico da arara. **Revanche** mantém a semente.
 
-O teste humano e o desempenho no Galaxy A54 e no iPhone 12 seguem em aberto. A primeira etapa jogável é o parkour. A troca para skate fica no M1 e as outras modalidades no M2, conforme o [roadmap](ROADMAP.md).
+O teste humano e o desempenho no Galaxy A54 e no iPhone 12 seguem em aberto. A integração de skate, surf e snowboard é experimental até a aprovação dos respectivos gates.
 
 ## Documentos principais
 - [Game Overview](docs/01-gdd/00-game-overview.md) — pitch, pilares, metas
@@ -41,23 +47,28 @@ flowstate/
 │   ├── 03-architecture/     # stack, sistemas, performance, adr/
 │   ├── 04-production/       # escopo, telemetria, mercado/ASO, lições
 │   └── templates/           # ADR, modalidade, feature spec
-├── game/                    # projeto da engine (após ADR 0001)
+├── game/                    # TypeScript, Three.js, Capacitor e testes
 ├── raw-assets/              # fontes fora do build (.blend, .psd, áudio)
 ├── .gitattributes           # Git LFS para binários
 ├── AGENTS.md
+├── HANDOFF.md               # estado da integração e como retomar
+├── changelog.md             # histórico de mudanças e verificações
 ├── README.md
 └── ROADMAP.md
 ```
 
 ## Como rodar
-Use Git LFS e Node.js 22+. O Capacitor CLI acompanha as dependências de desenvolvimento. Builds nativos exigem Android Studio ou Xcode.
+Use Git LFS e Node.js 22+ com npm. No Windows, veja a [configuração local](HANDOFF.md#8-ambiente-local). O Capacitor CLI acompanha as dependências de desenvolvimento. Builds nativos exigem Android Studio ou Xcode.
+
+Na raiz, prepare uma cópia nova com `git lfs pull` e `npm --prefix game ci`. Em uma cópia já preparada, inicie direto pelo comando `dev`. Repita o `ci` quando o lockfile mudar.
 ```bash
-git lfs pull
-npm --prefix game ci
 npm --prefix game run dev               # Vite (navegador, iterar rápido)
+npm --prefix game run typecheck
+npm --prefix game run lint
 npm --prefix game run test -- --run     # Vitest — suíte unitária
 npm --prefix game run test:solvability  # Simulador de solvabilidade (10.000 combinações)
 npm --prefix game run build             # Bundle web de produção (dist/)
+npm --prefix game run budget            # Verifica o dist/ recém-gerado
 npm --prefix game run build:standalone  # HTML autocontido em game/qa-artifacts/
 npm --prefix game run cap:sync:android  # Sincroniza bundle com o projeto Android (Capacitor)
 ```
