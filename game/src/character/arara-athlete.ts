@@ -7,9 +7,31 @@ import {
   type SurfaceMaps,
 } from '../render/surface-maps';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { ModalityId } from '../core/contracts';
 import type { Athlete } from '../modes/parkour/arara-race';
 import { center, clamp } from '../modes/parkour/arara-course';
+import type { SkateAthlete } from '../modes/skate/skate-race';
+import { REVERT_LINK_WINDOW_SEC, SKATE_TRICKS } from '../modes/skate/skate-tricks';
+import type { SnowboardAthlete } from '../modes/snowboard/snowboard-race';
+import type { SurfAthlete } from '../modes/surf/surf-race';
 import { SLOPE, ink, chalk, sun } from '../render/arara-mesh';
+import { SkateRig } from './skate-rig';
+import { SurfSnowRig } from './surf-snow-rig';
+
+export type AthletePose =
+  | 'run'
+  | 'jump'
+  | 'slide'
+  | 'vault'
+  | 'wall_run'
+  | 'wall_kick'
+  | 'flip'
+  | 'grind'
+  | 'roll'
+  | 'stumble'
+  | 'qte_signature';
+
+const STEPPED_HZ = 15;
 
 // Escultura de cada segmento em coordenadas locais. Soldar por articulação
 // para que cabelo, costuras e equipamento não exijam chamadas individuais.
@@ -55,7 +77,7 @@ class Part {
     rz = 0,
   ) {
     this.shape(
-      new T.SphereGeometry(1, w < 0.12 ? 8 : 10, w < 0.12 ? 5 : 7),
+      new T.SphereGeometry(1, w < 0.12 ? 6 : 8, w < 0.12 ? 4 : 6),
       c,
       x,
       y,
@@ -78,7 +100,18 @@ class Part {
     rx = 0,
     rz = 0,
   ) {
-    this.shape(new T.CylinderGeometry(top, bottom, len, 10), c, x, y, z, 1, 1, 1, rx, rz);
+    this.shape(
+      new T.CylinderGeometry(top, bottom, len, top < 0.01 ? 6 : 8),
+      c,
+      x,
+      y,
+      z,
+      1,
+      1,
+      1,
+      rx,
+      rz,
+    );
   }
 }
 
@@ -87,6 +120,7 @@ const hero = 0xff5116,
   purple = 0x8e2cbc,
   lime = 0xd5fc24;
 const dark = 0x141834;
+
 export class AraraAthlete {
   readonly root = new T.Group();
   readonly hips = new T.Group();
@@ -94,9 +128,16 @@ export class AraraAthlete {
   private readonly line = new T.ShaderMaterial({
     side: T.BackSide,
     vertexShader: `
+      #include <common>
+      #include <skinning_pars_vertex>
       void main(){
-        vec4 p=modelViewMatrix*vec4(position,1.);
-        p.xyz+=normalize(normalMatrix*normal)*.0075;
+        #include <skinbase_vertex>
+        #include <beginnormal_vertex>
+        #include <skinnormal_vertex>
+        #include <begin_vertex>
+        #include <skinning_vertex>
+        vec4 p=modelViewMatrix*vec4(transformed,1.);
+        p.xyz+=normalize(normalMatrix*objectNormal)*.0075;
         gl_Position=projectionMatrix*p;
       }`,
     fragmentShader: `
@@ -106,28 +147,65 @@ export class AraraAthlete {
         #include <colorspace_fragment>
       }`,
   });
-  private readonly torso: T.Group;
-  private readonly head: T.Group;
-  private readonly legs: T.Group[] = [];
-  private readonly calves: T.Group[] = [];
-  private readonly shoes: T.Group[] = [];
-  private readonly arms: T.Group[] = [];
-  private readonly forearms: T.Group[] = [];
+  private readonly torso: T.Bone;
+  private readonly head: T.Bone;
+  private readonly legs: T.Bone[] = [];
+  private readonly calves: T.Bone[] = [];
+  private readonly shoes: T.Bone[] = [];
+  private readonly arms: T.Bone[] = [];
+  private readonly forearms: T.Bone[] = [];
   private readonly tails: T.Group[] = [];
-  private readonly strokes: T.Mesh[] = [];
+  private readonly bones: T.Bone[] = [];
+  private readonly outlineSources: { geo: T.BufferGeometry; bone: T.Bone; boneIndex: number }[] = [];
+  private readonly outlineMesh: T.SkinnedMesh;
+  private readonly skeleton: T.Skeleton;
+  private readonly skateRig: SkateRig;
+  private readonly surfSnowRig: SurfSnowRig;
+  private readonly geometries: T.BufferGeometry[] = [];
+  private readonly meshes: T.Mesh[] = [];
+  private modality: ModalityId = 'parkour';
+  private stepped = true;
+  private outlineEnabled = true;
+  private beatPulse = 0.35;
+  private steppedBucket = -1;
+  private steppedDistance = 0;
+  private steppedTime = 0;
+  private prevAthleteTime = -1;
+  private triangleCount = 0;
   readonly shadow = new T.Mesh(new T.CircleGeometry(1, 20), contactShadow());
 
-  private join(parent: T.Group, part: Part, x = 0, y = 0, z = 0) {
-    const group = new T.Group();
+  private join(parent: T.Object3D, part: Part, x = 0, y = 0, z = 0, withOutline = true): T.Bone {
+    const bone = new T.Bone();
+    bone.position.set(x, y, z);
+    parent.add(bone);
     const g = mergeGeometries(part.shapes);
     for (const shape of part.shapes) shape.dispose();
-    const line = new T.Mesh(g, this.line);
-    this.strokes.push(line);
+    this.geometries.push(g);
     const mesh = new T.Mesh(g, this.material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh, line);
+    mesh.castShadow = withOutline;
+    mesh.receiveShadow = true;
+    bone.add(mesh);
+    this.meshes.push(mesh);
+    if (withOutline) {
+      const boneIndex = this.bones.length;
+      this.bones.push(bone);
+      this.outlineSources.push({ geo: g, bone, boneIndex });
+    }
+    return bone;
+  }
+
+  private addTail(parent: T.Object3D, part: Part, x: number, y: number, z: number): T.Group {
+    const group = new T.Group();
     group.position.set(x, y, z);
     parent.add(group);
+    const g = mergeGeometries(part.shapes);
+    for (const shape of part.shapes) shape.dispose();
+    this.geometries.push(g);
+    const mesh = new T.Mesh(g, this.material);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    this.meshes.push(mesh);
     return group;
   }
 
@@ -145,16 +223,19 @@ export class AraraAthlete {
       pants = rival ? 0x59238b : 0x252e53,
       skin = rival ? 0xa74d31 : 0xfca160;
     const accent = rival ? lime : mint;
+
+    // Torso & pelvis: overlap contínuo entre calça, barra e jaqueta para eliminar fresta nas costas.
     const p = new Part();
-    p.oval(pants, 0, 0, 0, 0.214, 0.16, 0.151);
-    p.sleeve(skin, 0, 0.21, 0, 0.16, 0.145, 0.39);
+    p.oval(pants, 0, 0.012, 0, 0.222, 0.185, 0.166);
+    p.sleeve(pants, 0, 0.085, 0, 0.194, 0.214, 0.095);
+    p.sleeve(skin, 0, 0.34, 0, 0.155, 0.135, 0.22);
     p.oval(shirt, 0, 0.397, 0, 0.254, 0.248, 0.164);
-    p.sleeve(shirt, 0, 0.31, 0, 0.232, 0.161, rival ? 0.15 : 0.42);
+    p.sleeve(shirt, 0, 0.285, 0, 0.232, 0.186, rival ? 0.31 : 0.42);
     p.sleeve(skin, 0, 0.611, 0, 0.098, 0.114, 0.22);
-    p.sleeve(accent, 0, 0.09, 0, 0.176, 0.194, 0.05);
+    p.sleeve(accent, 0, 0.105, 0, 0.192, 0.204, 0.056);
     if (!rival) {
-      p.sleeve(chalk, 0, 0.085, 0, 0.196, 0.21, 0.057);
-      p.sleeve(hero, 0, 0.167, 0, 0.17, 0.238, 0.129);
+      p.sleeve(chalk, 0, 0.122, 0, 0.202, 0.218, 0.075);
+      p.sleeve(hero, 0, 0.185, 0, 0.178, 0.238, 0.13);
       p.oval(0xd43117, 0, 0.56, 0.067, 0.267, 0.112, 0.205, 0.38);
       p.oval(0xfc721e, 0, 0.581, 0.07, 0.268, 0.086, 0.211, 0.38);
       p.oval(0x08596a, 0, 0.365, 0.169, 0.183, 0.232, 0.117);
@@ -162,10 +243,11 @@ export class AraraAthlete {
       p.oval(0x008e93, 0, 0.29, 0.249, 0.16, 0.093, 0.067);
       p.shape(new T.BoxGeometry(), sun, 0, 0.414, 0.31, 0.143, 0.032, 0.012);
     } else {
-      p.oval(lime, 0, 0.416, 0.145, 0.24, 0.048, 0.037, 0, 0.6);
+      p.oval(lime, 0, 0.416, 0.172, 0.228, 0.044, 0.042, 0, 0.6);
       p.oval(purple, 0, 0.525, 0.099, 0.15, 0.1, 0.044);
     }
     this.torso = this.join(this.hips, p);
+
     const head = new Part();
     head.oval(skin, 0, 0.128, -0.026, 0.163, 0.196, 0.175);
     head.oval(skin, 0, 0.099, -0.194, 0.035, 0.033, 0.035);
@@ -199,6 +281,7 @@ export class AraraAthlete {
       }
     }
     this.head = this.join(this.torso, head, 0, 0.618, -0.035);
+
     for (const k of [-1, 1]) {
       const thigh = new Part();
       thigh.sleeve(pants, 0, -0.209, 0, 0.129, 0.084, 0.424);
@@ -207,6 +290,7 @@ export class AraraAthlete {
       thigh.oval(pants, 0, -0.419, 0, 0.094, 0.108, 0.101);
       const leg = this.join(this.hips, thigh, k * 0.115);
       this.legs.push(leg);
+
       const shin = new Part();
       shin.sleeve(pants, 0, -0.163, 0, 0.098, 0.067, 0.34);
       shin.oval(pants, 0, -0.135, 0.016, 0.095, 0.154, 0.096);
@@ -214,6 +298,7 @@ export class AraraAthlete {
       shin.sleeve(ink, 0, -0.316, 0, 0.083, 0.079, 0.046);
       const calf = this.join(leg, shin, 0, -0.418);
       this.calves.push(calf);
+
       const shoe = new Part();
       shoe.oval(rival ? lime : chalk, 0, 0, -0.064, 0.103, 0.096, 0.215, 0.17);
       shoe.oval(ink, 0, -0.064, -0.054, 0.11, 0.057, 0.224);
@@ -221,99 +306,969 @@ export class AraraAthlete {
       shoe.oval(rival ? lime : hero, 0, 0.011, 0.092, 0.098, 0.073, 0.047);
       shoe.oval(chalk, 0, -0.12, -0.11, 0.081, 0.02, 0.093);
       this.shoes.push(this.join(calf, shoe, 0, -0.408));
+
       const sleeve = new Part();
       sleeve.oval(rival ? skin : shirt, 0, -0.118, 0, 0.099, 0.19, 0.113);
       sleeve.sleeve(rival ? skin : shirt, 0, -0.198, 0, 0.087, 0.079, 0.23);
       sleeve.sleeve(accent, 0, -0.265, 0, 0.097, 0.089, rival ? 0.042 : 0.097);
       const arm = this.join(this.torso, sleeve, k * 0.265, 0.491, 0);
       this.arms.push(arm);
+
       const forearm = new Part();
       forearm.oval(skin, 0, -0.108, 0, 0.072, 0.17, 0.071);
       forearm.sleeve(ink, 0, -0.236, 0, 0.061, 0.063, 0.073);
       forearm.oval(skin, 0, -0.314, 0, 0.063, 0.091, 0.071);
       forearm.oval(skin, -k * 0.052, -0.29, -0.037, 0.028, 0.058, 0.029);
       this.forearms.push(this.join(arm, forearm, 0, -0.316));
+
+      // Fitas da mochila / tranças com caimento natural em S voltado para baixo/trás.
       const tail = new Part();
-      if (rival)
-        for (let j = 0; j < 8; j++) {
+      if (rival) {
+        for (let j = 0; j < 7; j++) {
           tail.oval(
-            j === 6 ? sun : 0x321d39,
+            j === 5 ? sun : 0x321d39,
             0,
-            -j * 0.07,
-            0.036 * Math.sin(j),
-            0.054 - j * 0.003,
-            0.071,
-            0.057,
+            -j * 0.072,
+            0.03 * Math.sin(j * 0.9) + j * 0.012,
+            0.052 - j * 0.003,
+            0.07,
+            0.054,
           );
         }
-      else tail.shape(new T.BoxGeometry(), mint, 0, -0.177, 0, 0.046, 0.354, 0.016);
-      this.tails.push(
-        rival
-          ? this.join(this.head, tail, k * 0.066, 0.334, 0.198)
-          : this.join(this.torso, tail, k * 0.14, 0.26, 0.216),
-      );
+        this.tails.push(this.addTail(this.head, tail, k * 0.066, 0.334, 0.198));
+      } else {
+        // Fita contínua e curva (rx < 0 inclina -Y para +Z sem vãos) presa na base da mochila.
+        tail.shape(
+          new T.BoxGeometry(),
+          mint,
+          0,
+          -0.054,
+          0.011,
+          0.038,
+          0.11,
+          0.015,
+          -0.2,
+          k * 0.04,
+        );
+        tail.shape(
+          new T.BoxGeometry(),
+          0x008e93,
+          k * 0.004,
+          -0.151,
+          0.044,
+          0.042,
+          0.11,
+          0.014,
+          -0.45,
+          k * 0.08,
+        );
+        tail.shape(
+          new T.BoxGeometry(),
+          mint,
+          k * 0.012,
+          -0.232,
+          0.098,
+          0.046,
+          0.1,
+          0.012,
+          -0.72,
+          k * 0.1,
+        );
+        this.tails.push(this.addTail(this.torso, tail, k * 0.105, 0.255, 0.215));
+      }
     }
+
+    // Consolida todos os contornos inverted-hull numa única SkinnedMesh (1 DC para todo o contorno).
+    this.root.updateMatrixWorld(true);
+    const outlineParts: T.BufferGeometry[] = [];
+    for (let i = 0; i < this.outlineSources.length; i++) {
+      const src = this.outlineSources[i]!;
+      const clone = src.geo.clone();
+      clone.applyMatrix4(src.bone.matrixWorld);
+      clone.deleteAttribute('color');
+      clone.deleteAttribute('uv');
+      clone.deleteAttribute('uv1');
+      const vCount = clone.getAttribute('position').count;
+      const skinIdx = new Uint16Array(vCount * 4);
+      const skinWgt = new Float32Array(vCount * 4);
+      for (let v = 0; v < vCount; v++) {
+        skinIdx[v * 4] = src.boneIndex;
+        skinWgt[v * 4] = 1;
+      }
+      clone.setAttribute('skinIndex', new T.BufferAttribute(skinIdx, 4));
+      clone.setAttribute('skinWeight', new T.BufferAttribute(skinWgt, 4));
+      outlineParts.push(clone);
+    }
+    const mergedOutline = mergeGeometries(outlineParts);
+    for (const part of outlineParts) part.dispose();
+    this.geometries.push(mergedOutline);
+    this.skeleton = new T.Skeleton(this.bones);
+    this.outlineMesh = new T.SkinnedMesh(mergedOutline, this.line);
+    this.outlineMesh.frustumCulled = false;
+    this.outlineMesh.castShadow = false;
+    this.outlineMesh.receiveShadow = false;
+    this.hips.add(this.outlineMesh);
+    this.outlineMesh.bind(this.skeleton);
+    this.meshes.push(this.outlineMesh);
+
     this.shadow.rotation.x = -Math.PI / 2 - Math.atan(SLOPE);
+
+    this.skateRig = new SkateRig(maps);
+    this.skateRig.attachTo(this.root);
+    this.skateRig.setVisible(false);
+
+    this.surfSnowRig = new SurfSnowRig(maps);
+    this.surfSnowRig.attachTo(this.root);
+    this.surfSnowRig.setMode('none');
+
+    let tris = 0;
+    for (let i = 0; i < this.geometries.length; i++) {
+      const g = this.geometries[i]!;
+      tris += g.index ? g.index.count / 3 : g.getAttribute('position').count / 3;
+    }
+    this.triangleCount = Math.round(tris);
   }
 
-  pose(a: Athlete, s: number, fade: number, outline: boolean) {
-    const cycle = a.distance * 0.97,
-      wave = Math.sin(cycle);
-    const wall = a.motion === 'wall',
-      air = a.motion === 'jump',
-      vault = a.motion === 'vault';
-    const slide = clamp(a.slide * 12, 0, 1);
-    this.material.opacity = fade;
-    for (let i = 0; i < this.strokes.length; i++) this.strokes[i]!.visible = outline && fade > 0.9;
-    const road = center(s);
-    const x = road + a.x,
-      y = a.y - s * SLOPE;
-    this.root.position.set(x, y, -s);
-    const facing = Math.atan((center(s + 2) - road) / 2 + a.vx / a.speed);
-    this.root.rotation.y = -facing;
-    const lean = wall ? 0.94 : clamp(-a.vx * 0.045, -0.42, 0.42);
-    this.hips.position.set(
-      wall ? -0.38 : 0,
-      0.89 - 0.05 * wave * wave - slide * 0.678 - 0.22 * a.impact,
-      0,
-    );
-    this.hips.rotation.set(slide * 0.56, 0.137 * wave, lean);
-    this.torso.rotation.set(
-      air ? -0.19 : slide ? 0.47 : -0.34 - a.impact * 0.44 - a.stumble,
-      -wave * 0.37,
-      -lean * 0.23,
-    );
-    this.head.rotation.set(slide ? -0.8 : 0.27, wave * 0.12 - facing * 0.25, -lean * 0.33);
-    for (let i = 0; i < 2; i++) {
-      const k = i * 2 - 1,
-        w = wave * k;
-      const stride = w * 0.99 + 0.19;
-      this.legs[i]!.rotation.set(
-        slide ? 1.15 + i * 0.43 : vault || air ? (i === 0 ? 1.52 : -0.3) : stride + a.impact * 0.53,
-        0,
-        wall ? 0.52 * k : k * 0.064,
-      );
-      this.calves[i]!.rotation.x = slide
-        ? -0.2
-        : vault
-          ? -1.6
-          : air
-            ? -1.04
-            : -0.25 - 1.59 * Math.max(0, -Math.cos(cycle) * k) - a.impact;
-      this.shoes[i]!.rotation.x = slide ? -1 : 0.11 - 0.6 * Math.max(0, -w);
-      this.arms[i]!.rotation.set(
-        slide ? -0.88 : vault ? 0.34 : air ? k * 0.74 : -w * 1.14 - 0.37,
-        0,
-        wall && i === 1 ? 0.66 : k * (air ? 1.09 : 0.24 + Math.abs(w) * 0.18),
-      );
-      this.forearms[i]!.rotation.x = air ? 0.32 : slide ? 0.29 : vault ? 0.08 : 1.32 - 0.35 * w;
-      this.tails[i]!.rotation.set(-1.38 + 0.26 * w, 0, k * 0.36 + wave * 0.22);
+  setModality(modality: ModalityId): void {
+    this.modality = modality;
+    this.skateRig.setVisible(modality === 'skate');
+    if (modality === 'surf') {
+      this.surfSnowRig.setMode('surf');
+    } else if (modality === 'snowboard') {
+      this.surfSnowRig.setMode('snowboard');
+    } else {
+      this.surfSnowRig.setMode('none');
     }
+  }
+
+  getModality(): ModalityId {
+    return this.modality;
+  }
+
+  getSkateRig(): SkateRig {
+    return this.skateRig;
+  }
+
+  getSurfSnowRig(): SurfSnowRig {
+    return this.surfSnowRig;
+  }
+
+  setSteppedAnimation(enabled: boolean): void {
+    this.stepped = enabled;
+    this.steppedBucket = -1;
+  }
+
+  isSteppedAnimation(): boolean {
+    return this.stepped;
+  }
+
+  setOutlineEnabled(enabled: boolean): void {
+    this.outlineEnabled = enabled;
+    this.outlineMesh.visible = enabled;
+    this.skateRig.setOutlineEnabled(enabled);
+    this.surfSnowRig.setOutlineEnabled(enabled);
+  }
+
+  isOutlineEnabled(): boolean {
+    return this.outlineEnabled;
+  }
+
+  setBeatPulse(amount: number): void {
+    this.beatPulse = clamp(amount, 0, 1);
+    if (!this.rival) {
+      this.material.emissiveIntensity = 1.55 + this.beatPulse * 1.95;
+    }
+    this.skateRig.setBeatPulse(this.beatPulse);
+    this.surfSnowRig.setBeatPulse(this.beatPulse);
+  }
+
+  getTriangleCount(): number {
+    return (
+      this.triangleCount +
+      (this.modality === 'skate'
+        ? this.skateRig.getTriangleCount()
+        : this.modality === 'surf' || this.modality === 'snowboard'
+          ? this.surfSnowRig.getTriangleCount()
+          : 0)
+    );
+  }
+
+  getDrawCallCount(): number {
+    // 12 malhas de corpo + 2 fitas + 1 SkinnedMesh de contorno + Rig ativo (<= 2 DC quando ativo).
+    return (
+      14 +
+      (this.outlineMesh.visible ? 1 : 0) +
+      (this.modality === 'skate'
+        ? this.skateRig.getDrawCallCount()
+        : this.modality === 'surf' || this.modality === 'snowboard'
+          ? this.surfSnowRig.getDrawCallCount()
+          : 0)
+    );
+  }
+
+  private resolvePose(a: Athlete, explicitPose?: AthletePose): AthletePose {
+    if (explicitPose) return explicitPose;
+    if (a.motion === 'wall') return 'wall_run';
+    if (a.motion === 'vault') return 'vault';
+    if (a.motion === 'slide') return 'slide';
+    if (a.motion === 'jump') return 'jump';
+    if (a.motion === 'fall' || a.stumble > 0.15) return 'stumble';
+    return 'run';
+  }
+
+  pose(a: Athlete, s: number, fade: number, outline = this.outlineEnabled, explicitPose?: AthletePose) {
+    // Reset de balde ao reiniciar corrida.
+    if (a.time < this.prevAthleteTime) {
+      this.steppedBucket = -1;
+    }
+    this.prevAthleteTime = a.time;
+
+    let poseTime = a.time;
+    let poseDist = a.distance;
+    if (this.stepped) {
+      const bucket = Math.floor(a.time * STEPPED_HZ);
+      if (bucket !== this.steppedBucket) {
+        this.steppedBucket = bucket;
+        this.steppedTime = bucket / STEPPED_HZ;
+        this.steppedDistance = a.distance;
+      }
+      poseTime = this.steppedTime;
+      poseDist = this.steppedDistance;
+    }
+
+    const activePose = this.resolvePose(a, explicitPose);
+    const cycle = poseDist * 0.97;
+    const wave = Math.sin(cycle);
+    const wall = activePose === 'wall_run';
+    const wallKick = activePose === 'wall_kick';
+    const air = activePose === 'jump';
+    const vault = activePose === 'vault';
+    const flip = activePose === 'flip';
+    const grind = activePose === 'grind';
+    const roll = activePose === 'roll';
+    const stumble = activePose === 'stumble';
+    const qteSig = activePose === 'qte_signature';
+    const slideAmt = activePose === 'slide' ? Math.max(0.75, clamp(a.slide * 12, 0, 1)) : 0;
+
+    this.material.opacity = fade;
+    this.outlineMesh.visible = this.outlineEnabled && outline && fade > 0.9;
+
+    // Posição raiz e sombra sempre suaves a 60 Hz.
+    const road = center(s);
+    const x = road + a.x;
+    const y = a.y - s * SLOPE;
+    this.root.position.set(x, y, -s);
+    const facing = Math.atan((center(s + 2) - road) / 2 + a.vx / Math.max(1, a.speed));
+    this.root.rotation.y = -facing;
+
+    const speedNorm = clamp((a.speed - 12) / 14, 0, 1);
+    const lean = wall
+      ? 0.94
+      : wallKick
+        ? -0.52
+        : grind
+          ? clamp(-a.vx * 0.06, -0.35, 0.35)
+          : clamp(-a.vx * 0.045, -0.42, 0.42);
+
+    let hipY = 0.89 - 0.05 * wave * wave - slideAmt * 0.678 - 0.22 * a.impact;
+    let hipRx = slideAmt * 0.56;
+    let hipRy = 0.137 * wave;
+    const hipRz = lean;
+
+    if (vault) {
+      hipY = 0.95;
+      hipRx = -0.36;
+      hipRy = 0;
+    } else if (flip) {
+      hipY = 0.94;
+      hipRx = -((poseTime * 11.5) % (Math.PI * 2));
+      hipRy = 0.18;
+    } else if (roll) {
+      hipY = 0.48;
+      hipRx = -((poseTime * 14.0) % (Math.PI * 2));
+      hipRy = 0.08;
+    } else if (grind) {
+      hipY = 0.72;
+      hipRx = 0.12;
+      hipRy = 1.05;
+    } else if (qteSig) {
+      hipY = 0.96;
+      hipRx = -0.18;
+      hipRy = 0.28;
+    } else if (stumble) {
+      hipY = 0.82;
+      hipRx = 0.22;
+      hipRy = Math.sin(poseTime * 16) * 0.32;
+    }
+
+    this.hips.position.set(wall ? -0.38 : 0, hipY, 0);
+    this.hips.rotation.set(hipRx, hipRy, hipRz);
+
+    let torsoRx = air ? -0.19 : slideAmt > 0 ? 0.47 : -0.34 - a.impact * 0.44 - a.stumble;
+    let torsoRy = -wave * 0.37;
+    const torsoRz = -lean * 0.23;
+    if (vault) {
+      torsoRx = -0.82;
+      torsoRy = 0;
+    } else if (wallKick) {
+      torsoRx = -0.45;
+      torsoRy = -0.48;
+    } else if (flip || roll) {
+      torsoRx = -0.75;
+      torsoRy = 0;
+    } else if (grind) {
+      torsoRx = -0.25;
+      torsoRy = -0.35;
+    } else if (stumble) {
+      torsoRx = 0.32;
+      torsoRy = Math.sin(poseTime * 18) * 0.38;
+    } else if (qteSig) {
+      torsoRx = -0.22;
+      torsoRy = 0.24;
+    }
+    this.torso.rotation.set(torsoRx, torsoRy, torsoRz);
+
+    const headRx =
+      slideAmt > 0 ? -0.8 : flip || roll ? -0.65 : stumble ? -0.35 : qteSig ? -0.16 : 0.27;
+    this.head.rotation.set(headRx, wave * 0.12 - facing * 0.25, -lean * 0.33);
+
+    for (let i = 0; i < 2; i++) {
+      const k = i * 2 - 1;
+      const w = wave * k;
+      const stride = w * 0.99 + 0.19;
+
+      let legRx = stride + a.impact * 0.53;
+      let legRz = wall ? 0.52 * k : k * 0.064;
+      let calfRx = -0.25 - 1.59 * Math.max(0, -Math.cos(cycle) * k) - a.impact;
+      let shoeRx = 0.11 - 0.6 * Math.max(0, -w);
+      let armRx = -w * 1.14 - 0.37;
+      let armRz = k * (0.24 + Math.abs(w) * 0.18);
+      let forearmRx = 1.32 - 0.35 * w;
+
+      if (slideAmt > 0) {
+        legRx = 1.15 + i * 0.43;
+        calfRx = -0.2;
+        shoeRx = -1.0;
+        armRx = -0.88;
+        forearmRx = 0.29;
+      } else if (vault) {
+        legRx = 1.42;
+        calfRx = -1.72;
+        shoeRx = -0.35;
+        armRx = -1.25;
+        armRz = k * 0.28;
+        forearmRx = 0.18;
+      } else if (flip || roll) {
+        legRx = 1.62;
+        calfRx = -1.92;
+        shoeRx = -0.2;
+        armRx = -1.05;
+        armRz = k * 0.22;
+        forearmRx = 1.25;
+      } else if (wallKick) {
+        legRx = i === 0 ? 1.35 : -0.55;
+        calfRx = i === 0 ? -1.15 : -0.25;
+        shoeRx = i === 0 ? -0.25 : 0.35;
+        armRx = i === 0 ? -1.35 : 0.55;
+        armRz = k * 0.65;
+        forearmRx = 0.45;
+      } else if (grind) {
+        legRx = i === 0 ? 0.68 : -0.45;
+        legRz = k * 0.22;
+        calfRx = i === 0 ? -0.78 : -0.52;
+        shoeRx = 0.15;
+        armRx = -0.15;
+        armRz = k * 1.18;
+        forearmRx = 0.22;
+      } else if (qteSig) {
+        legRx = i === 0 ? 1.15 : -0.45;
+        calfRx = i === 0 ? -1.28 : -0.28;
+        shoeRx = i === 0 ? -0.2 : 0.35;
+        armRx = 0.48;
+        armRz = k * 1.36;
+        forearmRx = 0.16;
+      } else if (stumble) {
+        legRx = k * 0.55 + Math.sin(poseTime * 19 + i) * 0.35;
+        calfRx = -0.65;
+        shoeRx = 0.1;
+        armRx = -0.45 + Math.cos(poseTime * 21 + i) * 0.55;
+        armRz = k * 0.95;
+        forearmRx = 0.65;
+      } else if (air) {
+        legRx = i === 0 ? 1.52 : -0.3;
+        calfRx = -1.04;
+        armRx = k * 0.74;
+        armRz = k * 1.09;
+        forearmRx = 0.32;
+      } else if (wall && i === 1) {
+        armRz = 0.66;
+      }
+
+      this.legs[i]!.rotation.set(legRx, 0, legRz);
+      this.calves[i]!.rotation.x = calfRx;
+      this.shoes[i]!.rotation.x = shoeRx;
+      this.arms[i]!.rotation.set(armRx, 0, armRz);
+      this.forearms[i]!.rotation.x = forearmRx;
+
+      // Fitas da mochila / tranças caem para baixo e ondulam suavemente para trás com a velocidade.
+      const vyDrag = clamp(a.vy * 0.022, -0.24, 0.24);
+      const flutter = Math.sin(poseTime * 13 + i * 1.7 + cycle * 0.5) * (0.06 + 0.07 * speedNorm);
+      const tailPitch = -0.24 - speedNorm * 0.36 + vyDrag + flutter;
+      const tailSplay = k * 0.1 + Math.cos(poseTime * 10 + i * 1.9) * 0.065;
+      this.tails[i]!.rotation.set(tailPitch, -k * 0.06, tailSplay);
+    }
+
     this.shadow.visible = Number.isFinite(a.floor) && !wall;
     if (this.shadow.visible) {
       this.shadow.position.set(x + 0.13, a.floor - s * SLOPE + 0.052, -s + 0.05);
-      this.shadow.scale.set(0.62, slide ? 1.32 : 0.82, 1);
+      this.shadow.scale.set(0.62, slideAmt > 0 || roll ? 1.32 : 0.82, 1);
       this.shadow.material.opacity = (0.43 * fade) / (1 + Math.max(0, a.y - a.floor) * 0.42);
     }
   }
+
+  /**
+   * Posa o atleta e o `SkateRig` na modalidade Skate (zero alocação por frame).
+   * Cobre stance de carve, carga de Ollie, Kickflip, Heelflip, Pop Shuvit, 360 Spin,
+   * Grab, Grind, Manual, Nose-Manual e Revert.
+   */
+  poseSkate(
+    skate: SkateAthlete,
+    s: number,
+    fade = 1,
+    slope = 0.04,
+    outline = this.outlineEnabled,
+    dt = 1 / 60,
+  ): void {
+    if (skate.time < this.prevAthleteTime) {
+      this.steppedBucket = -1;
+    }
+    this.prevAthleteTime = skate.time;
+
+    let poseTime = skate.time;
+    if (this.stepped) {
+      const bucket = Math.floor(skate.time * STEPPED_HZ);
+      if (bucket !== this.steppedBucket) {
+        this.steppedBucket = bucket;
+        this.steppedTime = bucket / STEPPED_HZ;
+      }
+      poseTime = this.steppedTime;
+    }
+
+    const showOutline = this.outlineEnabled && outline && fade > 0.9;
+    this.material.opacity = fade;
+    this.outlineMesh.visible = showOutline;
+    this.skateRig.setVisible(this.modality === 'skate');
+    this.skateRig.setOutlineEnabled(showOutline);
+
+    // Posição raiz e prancha sempre suaves a 60 Hz sobre a ladeira/calçadão.
+    const y = skate.y - s * slope;
+    this.root.position.set(skate.x, y, -s);
+    const facing = Math.atan(skate.vx / Math.max(8, skate.speed));
+    this.root.rotation.y = -facing;
+
+    const grinding = skate.motion === 'grind';
+    const isManual = skate.motion === 'manual';
+    const isRevert = skate.motion === 'revert';
+    const isAir = skate.motion === 'jump';
+    const isCrouch = skate.motion === 'crouch' || skate.ollieCharging;
+    const isHalfpipe = skate.motion === 'halfpipe';
+    const isStumble = skate.motion === 'fall' || skate.stumble > 0.15;
+    const manualAngle = isManual ? (skate.manualKind === 'nose_manual' ? -0.34 : 0.34) : 0;
+
+    let trickName: string | null = null;
+    let trickProgress = 0;
+
+    if (grinding) {
+      trickName = 'Grind';
+      trickProgress = 0.5;
+    } else if (isManual) {
+      trickName = skate.manualKind === 'nose_manual' ? 'Nose-Manual' : 'Manual';
+      trickProgress = 0.5;
+    } else if (isRevert) {
+      trickName = 'Revert';
+      trickProgress = 1 - clamp(skate.revertTimeLeft / REVERT_LINK_WINDOW_SEC, 0, 1);
+    } else if (skate.activeTrickId) {
+      trickName = SKATE_TRICKS[skate.activeTrickId].name;
+      if (skate.trickDurationSec > 0) {
+        trickProgress = 1 - clamp(skate.trickTimeRemainingSec / skate.trickDurationSec, 0, 1);
+      } else {
+        trickProgress = clamp(skate.air / 0.5, 0, 1);
+      }
+    }
+
+    this.skateRig.updateTrickPose(trickName, trickProgress, grinding, manualAngle, dt);
+
+    const speedNorm = clamp((skate.speed - 15) / 12, 0, 1);
+    const chargeAmt = skate.ollieCharging ? skate.ollieChargeRatio : 0;
+    const carveLean = clamp(-skate.vx * 0.048, -0.4, 0.4);
+    const isSpin360 = skate.activeTrickId === 'spin_360';
+    const isGrab =
+      skate.activeTrickId === 'melon_grab' || skate.activeTrickId === 'indy_grab';
+
+    let hipY = 0.94 - chargeAmt * 0.16 - 0.18 * skate.impact;
+    let hipRx = 0.06 + chargeAmt * 0.22;
+    let hipRy = 0.88;
+    let hipRz = carveLean;
+
+    if (grinding) {
+      hipY = 0.86;
+      hipRx = 0.1;
+      hipRy = 1.05;
+      hipRz = skate.railLean * 0.26;
+    } else if (isManual) {
+      hipY = 0.91;
+      hipRx = skate.manualKind === 'nose_manual' ? 0.18 : -0.16;
+      hipRy = 0.92;
+    } else if (isRevert) {
+      hipY = 0.89;
+      hipRy = 0.88 + trickProgress * Math.PI;
+    } else if (isCrouch) {
+      hipY = 0.72;
+      hipRx = 0.34;
+    } else if (isHalfpipe) {
+      hipY = 0.86;
+      hipRz = skate.x < 0 ? 0.38 : -0.38;
+    } else if (isAir) {
+      hipY = isGrab ? 0.86 : 0.98;
+      hipRx = isGrab ? 0.28 : -0.08;
+      hipRy = isSpin360 ? 0.88 + trickProgress * Math.PI * 2 : 0.92;
+    } else if (isStumble) {
+      hipY = 0.84;
+      hipRx = 0.24;
+      hipRy = 0.85 + Math.sin(poseTime * 16) * 0.32;
+    }
+
+    this.hips.position.set(0, hipY, 0);
+    this.hips.rotation.set(hipRx, hipRy, hipRz);
+
+    const torsoRx = isCrouch || isGrab ? 0.42 : isAir ? -0.14 : -0.22 - skate.impact * 0.35;
+    const torsoRy = grinding ? -0.35 : isRevert ? -0.42 : -0.24;
+    this.torso.rotation.set(torsoRx, torsoRy, -hipRz * 0.28);
+    this.head.rotation.set(isCrouch ? -0.25 : 0.14, -0.45 - facing * 0.2, -hipRz * 0.25);
+
+    for (let i = 0; i < 2; i++) {
+      const k = i * 2 - 1;
+      let legRx = i === 0 ? 0.54 : -0.38;
+      const legRz = k * (0.18 + chargeAmt * 0.08);
+      let calfRx = i === 0 ? -0.72 : -0.44;
+      let shoeRx = 0.12;
+      let armRx = isAir || grinding ? -0.15 : -0.28;
+      let armRz = k * (grinding || isManual ? 1.15 : isAir ? 1.05 : 0.55);
+      let forearmRx = 0.42;
+
+      if (isCrouch) {
+        legRx = i === 0 ? 0.95 : -0.58;
+        calfRx = i === 0 ? -1.35 : -0.88;
+        armRx = 0.35;
+        armRz = k * 0.65;
+      } else if (isGrab) {
+        legRx = 1.25;
+        calfRx = -1.55;
+        shoeRx = -0.15;
+        armRx = i === 0 ? 0.95 : -0.25;
+        armRz = k * (i === 0 ? 0.35 : 1.1);
+        forearmRx = i === 0 ? 0.15 : 0.45;
+      } else if (isAir) {
+        const tuck = Math.sin(clamp(skate.air / 0.45, 0, 1) * Math.PI);
+        legRx = (i === 0 ? 0.95 : 0.45) + tuck * 0.32;
+        calfRx = -1.15 - tuck * 0.35;
+        shoeRx = -0.18;
+      } else if (isManual) {
+        const nose = skate.manualKind === 'nose_manual';
+        legRx = (i === 0 ? 0.62 : -0.42) + (nose ? -0.18 : 0.18);
+        calfRx = i === 0 ? -0.68 : -0.52;
+      } else if (isStumble) {
+        legRx = k * 0.45 + Math.sin(poseTime * 19 + i) * 0.3;
+        armRz = k * 1.1;
+      }
+
+      this.legs[i]!.rotation.set(legRx, 0, legRz);
+      this.calves[i]!.rotation.x = calfRx;
+      this.shoes[i]!.rotation.x = shoeRx;
+      this.arms[i]!.rotation.set(armRx, 0, armRz);
+      this.forearms[i]!.rotation.x = forearmRx;
+
+      const vyDrag = clamp(skate.vy * 0.022, -0.24, 0.24);
+      const flutter = Math.sin(poseTime * 13 + i * 1.7) * (0.06 + 0.07 * speedNorm);
+      this.tails[i]!.rotation.set(
+        -0.28 - speedNorm * 0.38 + vyDrag + flutter,
+        -k * 0.06,
+        k * 0.1 + Math.cos(poseTime * 10 + i * 1.9) * 0.065,
+      );
+    }
+
+    this.shadow.visible = Number.isFinite(skate.floor);
+    if (this.shadow.visible) {
+      this.shadow.rotation.x = -Math.PI / 2 - Math.atan(slope);
+      this.shadow.position.set(skate.x + 0.13, skate.floor - s * slope + 0.052, -s + 0.05);
+      this.shadow.scale.set(0.66, 1.05, 1);
+      this.shadow.material.opacity =
+        (0.43 * fade) / (1 + Math.max(0, skate.y - skate.floor) * 0.42);
+    }
+  }
+
+  /**
+   * Posa o atleta e o `SurfSnowRig` na modalidade Surf (zero alocação por frame).
+   * Cobre Cutback, Wave Aerial, Tube Ride / Pump, Duck Dive e manobras aéreas.
+   */
+  poseSurf(
+    surf: SurfAthlete,
+    s: number,
+    fade = 1,
+    slope = 0.03,
+    outline = this.outlineEnabled,
+    dt = 1 / 60,
+  ): void {
+    if (surf.time < this.prevAthleteTime) {
+      this.steppedBucket = -1;
+    }
+    this.prevAthleteTime = surf.time;
+
+    let poseTime = surf.time;
+    if (this.stepped) {
+      const bucket = Math.floor(surf.time * STEPPED_HZ);
+      if (bucket !== this.steppedBucket) {
+        this.steppedBucket = bucket;
+        this.steppedTime = bucket / STEPPED_HZ;
+      }
+      poseTime = this.steppedTime;
+    }
+
+    const showOutline = this.outlineEnabled && outline && fade > 0.9;
+    this.material.opacity = fade;
+    this.outlineMesh.visible = showOutline;
+    this.surfSnowRig.setVisible(this.modality === 'surf');
+    this.surfSnowRig.setOutlineEnabled(showOutline);
+
+    const y = surf.y - s * slope;
+    this.root.position.set(surf.x, y, -s);
+    const facing = Math.atan(surf.vx / Math.max(8, surf.speed));
+    this.root.rotation.y = -facing;
+
+    const inTube = surf.motion === 'tube';
+    const isDuckDive = surf.motion === 'duck_dive';
+    const isAir = surf.motion === 'jump';
+    const isCutback = surf.sprayBurstLeft > 0 && !isAir;
+    const isStumble = surf.motion === 'fall' || surf.stumble > 0.15;
+
+    let trickName: string | null = null;
+    let trickProgress = 0;
+
+    if (inTube) {
+      trickName = 'Tube Ride';
+      trickProgress = clamp(surf.tubeClosingProgress, 0, 1);
+    } else if (isCutback) {
+      trickName = 'Cutback';
+      trickProgress = 1 - clamp(surf.sprayBurstLeft / 0.45, 0, 1);
+    } else if (isAir) {
+      if (surf.activeTrickId === 'wave_aerial' || surf.activeTrickId === 'aerial_360') {
+        trickName = 'Wave Aerial';
+      } else if (surf.activeTrickId === 'tail_grab') {
+        trickName = 'Grab';
+      } else if (surf.activeTrickId) {
+        trickName = surf.combo.lastTrickName || 'Wave Aerial';
+      }
+      trickProgress =
+        surf.trickTimeRemainingSec > 0
+          ? 1 - clamp(surf.trickTimeRemainingSec / 0.38, 0, 1)
+          : clamp(surf.air / 0.55, 0, 1);
+    }
+
+    const carvingTilt = clamp(surf.vx * 0.085, -1.1, 1.1);
+    this.surfSnowRig.updatePose(trickName, trickProgress, carvingTilt, inTube || isDuckDive, dt);
+
+    const speedNorm = clamp((surf.speed - 14) / 12, 0, 1);
+    const carveLean = clamp(-surf.vx * 0.055, -0.45, 0.45);
+    const isGrab = surf.activeTrickId === 'tail_grab';
+    const isAerial360 =
+      surf.activeTrickId === 'wave_aerial' || surf.activeTrickId === 'aerial_360';
+
+    let hipY = 0.88 - 0.16 * surf.impact;
+    let hipRx = 0.12;
+    let hipRy = 0.9;
+    let hipRz = carveLean;
+
+    if (inTube) {
+      hipY = 0.64;
+      hipRx = 0.36;
+      hipRy = 1.05;
+      hipRz = surf.x >= 0 ? -0.32 : 0.32;
+    } else if (isDuckDive) {
+      hipY = 0.56;
+      hipRx = 0.52;
+      hipRy = 0.45;
+    } else if (isCutback) {
+      hipY = 0.8;
+      hipRx = 0.22;
+      hipRy = 1.05 + Math.sin(trickProgress * Math.PI) * 0.55;
+      hipRz = -carveLean * 1.3;
+    } else if (isAir) {
+      hipY = isGrab ? 0.84 : 0.98;
+      hipRx = isGrab ? 0.3 : -0.1;
+      hipRy = isAerial360 ? 0.9 + trickProgress * Math.PI * 2 : 0.92;
+    } else if (isStumble) {
+      hipY = 0.8;
+      hipRx = 0.25;
+      hipRy = 0.85 + Math.sin(poseTime * 16) * 0.3;
+    }
+
+    this.hips.position.set(0, hipY, 0);
+    this.hips.rotation.set(hipRx, hipRy, hipRz);
+
+    const torsoRx = inTube || isDuckDive || isGrab ? 0.44 : isAir ? -0.16 : -0.24 - surf.impact * 0.3;
+    const torsoRy = inTube ? -0.45 : isCutback ? -0.52 : -0.28;
+    this.torso.rotation.set(torsoRx, torsoRy, -hipRz * 0.25);
+    this.head.rotation.set(inTube || isDuckDive ? -0.32 : 0.15, -0.48 - facing * 0.2, -hipRz * 0.24);
+
+    for (let i = 0; i < 2; i++) {
+      const k = i * 2 - 1;
+      let legRx = i === 0 ? 0.62 : -0.36;
+      const legRz = k * 0.2;
+      let calfRx = i === 0 ? -0.82 : -0.48;
+      let shoeRx = 0.14;
+      let armRx = isAir ? -0.18 : -0.26;
+      let armRz = k * (inTube ? 0.85 : isAir ? 1.15 : 0.72);
+      let forearmRx = 0.36;
+
+      if (inTube || isDuckDive) {
+        legRx = i === 0 ? 1.12 : 0.48;
+        calfRx = i === 0 ? -1.45 : -1.05;
+        armRx = i === 0 ? -0.35 : 0.25;
+        armRz = k * 0.68;
+        forearmRx = 0.45;
+      } else if (isGrab) {
+        legRx = 1.24;
+        calfRx = -1.52;
+        shoeRx = -0.16;
+        armRx = i === 0 ? 0.92 : -0.22;
+        armRz = k * (i === 0 ? 0.34 : 1.12);
+        forearmRx = i === 0 ? 0.18 : 0.44;
+      } else if (isAir) {
+        const tuck = Math.sin(clamp(surf.air / 0.5, 0, 1) * Math.PI);
+        legRx = (i === 0 ? 0.94 : 0.42) + tuck * 0.28;
+        calfRx = -1.12 - tuck * 0.32;
+        shoeRx = -0.18;
+      } else if (isStumble) {
+        legRx = k * 0.45 + Math.sin(poseTime * 19 + i) * 0.3;
+        armRz = k * 1.15;
+      }
+
+      this.legs[i]!.rotation.set(legRx, 0, legRz);
+      this.calves[i]!.rotation.x = calfRx;
+      this.shoes[i]!.rotation.x = shoeRx;
+      this.arms[i]!.rotation.set(armRx, 0, armRz);
+      this.forearms[i]!.rotation.x = forearmRx;
+
+      const vyDrag = clamp(surf.vy * 0.022, -0.24, 0.24);
+      const flutter = Math.sin(poseTime * 13 + i * 1.7) * (0.06 + 0.07 * speedNorm);
+      this.tails[i]!.rotation.set(
+        -0.28 - speedNorm * 0.38 + vyDrag + flutter,
+        -k * 0.06,
+        k * 0.1 + Math.cos(poseTime * 10 + i * 1.9) * 0.065,
+      );
+    }
+
+    this.shadow.visible = Number.isFinite(surf.floor);
+    if (this.shadow.visible) {
+      this.shadow.rotation.x = -Math.PI / 2 - Math.atan(slope);
+      this.shadow.position.set(surf.x + 0.13, surf.floor - s * slope + 0.052, -s + 0.05);
+      this.shadow.scale.set(0.72, 1.12, 1);
+      this.shadow.material.opacity =
+        (0.42 * fade) / (1 + Math.max(0, surf.y - surf.floor) * 0.42);
+    }
+  }
+
+  /**
+   * Posa o atleta e o `SurfSnowRig` na modalidade Snowboard (zero alocação por frame).
+   * Cobre Edge Carve, Tuck, Rail Grind, Indy/Method Grab, Backflip e 360° Spin/Cab.
+   */
+  poseSnowboard(
+    snow: SnowboardAthlete,
+    s: number,
+    fade = 1,
+    slope = 0.08,
+    outline = this.outlineEnabled,
+    dt = 1 / 60,
+  ): void {
+    if (snow.time < this.prevAthleteTime) {
+      this.steppedBucket = -1;
+    }
+    this.prevAthleteTime = snow.time;
+
+    let poseTime = snow.time;
+    if (this.stepped) {
+      const bucket = Math.floor(snow.time * STEPPED_HZ);
+      if (bucket !== this.steppedBucket) {
+        this.steppedBucket = bucket;
+        this.steppedTime = bucket / STEPPED_HZ;
+      }
+      poseTime = this.steppedTime;
+    }
+
+    const showOutline = this.outlineEnabled && outline && fade > 0.9;
+    this.material.opacity = fade;
+    this.outlineMesh.visible = showOutline;
+    this.surfSnowRig.setVisible(this.modality === 'snowboard');
+    this.surfSnowRig.setOutlineEnabled(showOutline);
+
+    const y = snow.y - s * slope;
+    this.root.position.set(snow.x, y, -s);
+    const facing = Math.atan(snow.vx / Math.max(8, snow.speed));
+    this.root.rotation.y = -facing;
+
+    const isTuck = snow.motion === 'tuck';
+    const isGrind = snow.motion === 'grind';
+    const isAir = snow.motion === 'jump';
+    const isStumble = snow.motion === 'fall' || snow.stumble > 0.15;
+
+    let trickName: string | null = null;
+    let trickProgress = 0;
+
+    if (isTuck) {
+      trickName = 'Tuck';
+      trickProgress = 0.5;
+    } else if (isGrind) {
+      trickName = 'Edge Carve';
+      trickProgress = 0.5;
+    } else if (isAir && snow.activeTrickId) {
+      if (snow.activeTrickId === 'backflip') trickName = 'Backflip';
+      else if (snow.activeTrickId === 'spin_360' || snow.activeTrickId === 'cab_360') {
+        trickName = '360°';
+      } else if (snow.activeTrickId === 'indy_grab' || snow.activeTrickId === 'method_grab') {
+        trickName = 'Grab';
+      } else {
+        trickName = snow.combo.lastTrickName || 'Grab';
+      }
+      trickProgress =
+        snow.trickTimeRemainingSec > 0
+          ? 1 - clamp(snow.trickTimeRemainingSec / 0.38, 0, 1)
+          : clamp(snow.air / 0.5, 0, 1);
+    } else if (Math.abs(snow.vx) > 2.5) {
+      trickName = 'Edge Carve';
+      trickProgress = 0.5;
+    }
+
+    const carvingTilt = clamp(snow.vx * 0.08, -1.1, 1.1);
+    this.surfSnowRig.updatePose(trickName, trickProgress, carvingTilt, isTuck, dt);
+
+    const speedNorm = clamp((snow.speed - 16) / 14, 0, 1);
+    const carveLean = clamp(-snow.vx * 0.052, -0.44, 0.44);
+    const isBackflip = snow.activeTrickId === 'backflip';
+    const isSpin360 = snow.activeTrickId === 'spin_360' || snow.activeTrickId === 'cab_360';
+    const isGrab = snow.activeTrickId === 'indy_grab' || snow.activeTrickId === 'method_grab';
+
+    let hipY = 0.9 - 0.17 * snow.impact;
+    let hipRx = 0.1;
+    let hipRy = 0.92;
+    const hipRz = carveLean;
+
+    if (isTuck) {
+      hipY = 0.65;
+      hipRx = 0.45;
+      hipRy = 0.85;
+    } else if (isGrind) {
+      hipY = 0.84;
+      hipRx = 0.12;
+      hipRy = 1.08;
+    } else if (isAir) {
+      hipY = isGrab ? 0.84 : 0.98;
+      hipRx = isBackflip
+        ? -trickProgress * Math.PI * 2
+        : isGrab
+          ? 0.28
+          : -0.08;
+      hipRy = isSpin360 ? 0.92 + trickProgress * Math.PI * 2 : 0.92;
+    } else if (isStumble) {
+      hipY = 0.82;
+      hipRx = 0.24;
+      hipRy = 0.85 + Math.sin(poseTime * 16) * 0.3;
+    }
+
+    this.hips.position.set(0, hipY, 0);
+    this.hips.rotation.set(hipRx, hipRy, hipRz);
+
+    const torsoRx = isTuck || isGrab ? 0.46 : isBackflip ? -0.45 : isAir ? -0.14 : -0.22 - snow.impact * 0.3;
+    const torsoRy = isGrind ? -0.35 : -0.26;
+    this.torso.rotation.set(torsoRx, torsoRy, -hipRz * 0.25);
+    this.head.rotation.set(isTuck ? -0.34 : 0.14, -0.46 - facing * 0.2, -hipRz * 0.24);
+
+    for (let i = 0; i < 2; i++) {
+      const k = i * 2 - 1;
+      let legRx = i === 0 ? 0.56 : -0.4;
+      const legRz = k * 0.22;
+      let calfRx = i === 0 ? -0.76 : -0.5;
+      let shoeRx = 0.14;
+      let armRx = isAir || isGrind ? -0.16 : -0.24;
+      let armRz = k * (isGrind ? 1.18 : isTuck ? 0.42 : isAir ? 1.1 : 0.65);
+      let forearmRx = isTuck ? 0.95 : 0.4;
+
+      if (isTuck) {
+        legRx = i === 0 ? 0.96 : 0.32;
+        calfRx = -1.28;
+        armRx = 0.45;
+      } else if (isGrab) {
+        legRx = 1.28;
+        calfRx = -1.58;
+        shoeRx = -0.16;
+        armRx = i === 0 ? 0.94 : -0.24;
+        armRz = k * (i === 0 ? 0.32 : 1.12);
+        forearmRx = i === 0 ? 0.16 : 0.45;
+      } else if (isBackflip) {
+        legRx = 1.48;
+        calfRx = -1.75;
+        shoeRx = -0.2;
+        armRx = -0.95;
+        armRz = k * 0.25;
+        forearmRx = 1.1;
+      } else if (isAir) {
+        const tuck = Math.sin(clamp(snow.air / 0.45, 0, 1) * Math.PI);
+        legRx = (i === 0 ? 0.92 : 0.42) + tuck * 0.28;
+        calfRx = -1.14 - tuck * 0.32;
+        shoeRx = -0.18;
+      } else if (isStumble) {
+        legRx = k * 0.45 + Math.sin(poseTime * 19 + i) * 0.3;
+        armRz = k * 1.1;
+      }
+
+      this.legs[i]!.rotation.set(legRx, 0, legRz);
+      this.calves[i]!.rotation.x = calfRx;
+      this.shoes[i]!.rotation.x = shoeRx;
+      this.arms[i]!.rotation.set(armRx, 0, armRz);
+      this.forearms[i]!.rotation.x = forearmRx;
+
+      const vyDrag = clamp(snow.vy * 0.022, -0.24, 0.24);
+      const flutter = Math.sin(poseTime * 13 + i * 1.7) * (0.06 + 0.07 * speedNorm);
+      this.tails[i]!.rotation.set(
+        -0.28 - speedNorm * 0.38 + vyDrag + flutter,
+        -k * 0.06,
+        k * 0.1 + Math.cos(poseTime * 10 + i * 1.9) * 0.065,
+      );
+    }
+
+    this.shadow.visible = Number.isFinite(snow.floor);
+    if (this.shadow.visible) {
+      this.shadow.rotation.x = -Math.PI / 2 - Math.atan(slope);
+      this.shadow.position.set(snow.x + 0.13, snow.floor - s * slope + 0.052, -s + 0.05);
+      this.shadow.scale.set(0.68, 1.08, 1);
+      this.shadow.material.opacity =
+        (0.44 * fade) / (1 + Math.max(0, snow.y - snow.floor) * 0.42);
+    }
+  }
+
+  dispose(): void {
+    this.skateRig.dispose();
+    this.surfSnowRig.dispose();
+    for (let i = 0; i < this.geometries.length; i++) this.geometries[i]!.dispose();
+    this.skeleton.dispose();
+    this.line.dispose();
+    this.material.dispose();
+    this.shadow.geometry.dispose();
+    if (this.shadow.material instanceof T.Material) {
+      if (this.shadow.material instanceof T.MeshBasicMaterial) {
+        this.shadow.material.alphaMap?.dispose();
+      }
+      this.shadow.material.dispose();
+    }
+  }
 }
+

@@ -36,8 +36,50 @@ const VIEWPORT_WIDTH = 390;
 const VIEWPORT_HEIGHT = 844;
 const MAX_DRAW_CALLS = 150;
 const MAX_TRIANGLES = 600_000;
+const SKATE_MAX_TRIANGLES = 100_000;
 const nativeGL = process.argv.includes('--native-gl');
-const CHROME_BIN = process.env.CHROME_PATH || '/usr/bin/google-chrome';
+
+function resolveChromeBin() {
+  if (process.env.CHROME_PATH) {
+    return process.env.CHROME_PATH;
+  }
+  if (process.platform !== 'win32') {
+    return '/usr/bin/google-chrome';
+  }
+  const candidates = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    path.join(os.homedir(), 'AppData', 'Local', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ];
+  const pwRoot = path.join(os.homedir(), 'AppData', 'Local', 'ms-playwright');
+  if (fs.existsSync(pwRoot)) {
+    try {
+      const dirs = fs
+        .readdirSync(pwRoot)
+        .filter((d) => d.startsWith('chromium-'))
+        .sort()
+        .reverse();
+      for (const d of dirs) {
+        candidates.push(
+          path.join(pwRoot, d, 'chrome-win', 'chrome.exe'),
+          path.join(pwRoot, d, 'chrome-win64', 'chrome.exe'),
+        );
+      }
+    } catch {
+      // Ignore unreadable Playwright cache directory.
+    }
+  }
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
+const CHROME_BIN = resolveChromeBin();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -828,12 +870,14 @@ async function main() {
       touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }],
     });
     const step = (ticks) => run('d.stepSimulation(' + ticks + '); return d.getSnapshot()');
-    const capture = async (pathName) => {
+    const capture = async (pathName, maxTris = MAX_TRIANGLES) => {
       await waitForRafFrames(cdp, 2);
       const { drawCalls, triangles, snapshot } = await readDebugMetrics(cdp);
       if (!(drawCalls > 0 && drawCalls <= MAX_DRAW_CALLS &&
-          triangles > 0 && triangles <= MAX_TRIANGLES)) {
-        throw new Error('Render fora do orçamento em ' + pathName);
+          triangles > 0 && triangles <= maxTris)) {
+        throw new Error(
+          `Render fora do orçamento em ${pathName}: drawCalls=${drawCalls}, triangles=${triangles} (max ${maxTris})`,
+        );
       }
       checkpoints.push({pathName, drawCalls, triangles, snapshot});
       writePngFromBase64(path.join(ARTIFACTS_DIR, pathName), await capturePngBase64(cdp));
@@ -862,38 +906,260 @@ async function main() {
     if (paused.distanceMeters !== land.distanceMeters || paused.opponent !== land.opponent)
       throw new Error('O duelo avançou na pausa');
     await run("document.getElementById('resume').click()");
-    await step(336);
-    await touch('touchStart', 330, 570);
-    await touch('touchMove', 104, 570);
+    const stepUntil = async (targetDist, maxSteps = 900) => {
+      let cur = await step(0);
+      let used = 0;
+      while (used < maxSteps && cur.distanceMeters < targetDist && !cur.cause) {
+        const rem = targetDist - cur.distanceMeters;
+        const chunk = rem > 16 ? 40 : rem > 6 ? 16 : 4;
+        cur = await step(chunk);
+        used += chunk;
+      }
+      return cur;
+    };
+    // Atravessa o restante da ponte 89..106 [2.2, 5.6] antes de alinhar em x ~ 1.15
+    await stepUntil(107);
+    // Mantém x ~ 1.15 entre 107..154 m (desvia do vault 115 [2.2, 5.6] e da barreira 145 [-5.6, -0.4])
+    await touch('touchStart', 240, 570);
+    await touch('touchMove', 165, 570);
     await touch('touchEnd');
-    await step(135);
-    await touch('touchStart', 55, 570);
-    await touch('touchMove', 330, 570);
+    await stepUntil(156);
+    // Sobe na rampa direita 165..179 m (x ~ 2.6) e salta manualmente no topo (177.2 m)
+    await touch('touchStart', 165, 570);
+    await touch('touchMove', 220, 570);
     await touch('touchEnd');
-    await step(384);
+    await stepUntil(177.0);
+    await touch('touchStart', 195, 620);
+    await touch('touchMove', 195, 520);
+    await touch('touchEnd');
+    // Desvia à esquerda (x ~ -2.2) para evitar o reservatório 218 m
+    await stepUntil(196);
+    await touch('touchStart', 280, 570);
+    await touch('touchMove', 120, 570);
+    await touch('touchEnd');
+    // Logo após o reservatório 218 m, vai para a direita (x ~ 2.8) antes da rampa 271..281 m
+    await stepUntil(224);
+    await touch('touchStart', 120, 570);
+    await touch('touchMove', 290, 570);
+    await touch('touchEnd');
+    await stepUntil(278.5);
+    await touch('touchStart', 195, 620);
+    await touch('touchMove', 195, 520);
+    await touch('touchEnd');
+    // Mantém direita (x ~ 2.6) após o pouso: reservatório final (328 m) está à esquerda [-5.6, -0.4]
+    // Em 334 m alinha em x ~ 4.0 para pegar o corrimão (345 m, [3.6, 4.5]) e cruzar o arco na frente!
+    await stepUntil(334);
+    await touch('touchStart', 200, 570);
+    await touch('touchMove', 235, 570);
+    await touch('touchEnd');
+    await stepUntil(352);
     await capture('12-arco.png');
-    const finished = await step(69);
+    const finished = await stepUntil(365);
     if (finished.result !== 'Vitória' || finished.distanceMeters <= 360)
-      throw new Error('A corrida não continuou após a vitória');
+      throw new Error('A corrida não continuou após a vitória: ' + JSON.stringify(finished));
     await capture('13-resultado.png');
     await run("document.getElementById('pause').click(); document.getElementById('home').click(); document.getElementById('solo').click(); document.getElementById('start').click()");
-    await step(155);
+    await stepUntil(38);
     await touch('touchStart', 235, 570);
-    await touch('touchMove', 140, 570);
+    await touch('touchMove', 175, 570);
     await touch('touchEnd');
-    await step(166);
+    await stepUntil(76.5);
     await touch('touchStart', 180, 520);
     await touch('touchMove', 180, 620);
     await touch('touchEnd');
-    const solo = await step(16);
+    const solo = await step(12);
     if (solo.locomotion !== 'slide' || solo.opponent !== 0 || !solo.score)
-      throw new Error('Falhou o deslize pelo mercado no modo livre');
+      throw new Error('Falhou o deslize pelo mercado no modo livre: ' + JSON.stringify(solo));
     await capture('14-mercado.png');
     await run("d.startRun(42); d.triggerGesture('swipe_right')");
     await step(322);
     const recovery = await step(80);
     if (recovery.y >= -2 || recovery.cause) throw new Error('Falha na marquise de recuperação');
     await capture('15-marquise.png');
+
+    // 16. Mid-run multi-trick combo chain (FLOW > 0, multiplier >= 2) + contextual QTE
+    await run("d.startRun(42)");
+    await stepUntil(19.6);
+    await run("d.triggerGesture('swipe_up')");
+    await stepUntil(30);
+    await touch('touchStart', 140, 570);
+    await touch('touchMove', 235, 570);
+    await touch('touchEnd');
+    await stepUntil(55.5);
+    await run("d.triggerGesture('swipe_up')");
+    await step(3);
+    await run("d.triggerGesture('swipe_left')");
+    await step(2);
+    await touch('touchStart', 140, 570);
+    await touch('touchMove', 210, 570);
+    await touch('touchEnd');
+    const qteSnap = await stepUntil(75.6);
+    if (
+      !qteSnap.qteActive ||
+      !(qteSnap.flowScore > 0) ||
+      !(qteSnap.comboMultiplier >= 2) ||
+      !(qteSnap.pendingFlow > 0)
+    ) {
+      throw new Error('Combo/QTE contextual inválido em 16-combo-qte: ' + JSON.stringify(qteSnap));
+    }
+    await capture('16-combo-qte.png');
+    await run("d.triggerGesture('swipe_up')");
+    const qteResolved = await step(4);
+    if (
+      qteResolved.activeQte?.qteId === qteSnap.activeQte?.qteId ||
+      !(qteResolved.pendingFlow > qteSnap.pendingFlow) ||
+      !(qteResolved.comboCount > qteSnap.comboCount)
+    ) {
+      throw new Error(
+        'QTE não estendeu cadeia aberta de combos em 16-combo-qte: before=' +
+          JSON.stringify(qteSnap) +
+          ' after=' +
+          JSON.stringify(qteResolved),
+      );
+    }
+
+    // 17. Central abyss + hillside/train + wall-run mural cue
+    await run("d.startRun(42); d.triggerGesture('swipe_right')");
+    await step(285);
+    await capture('17-abyss-wallrun.png');
+
+    // 18. Parkour -> Skate "CRASH!" QTE transition prompt
+    await run('d.startRun(42)');
+    await stepUntil(19.6);
+    await run("d.triggerGesture('swipe_up')");
+    await step(10);
+    await run("return d.triggerZoneTransition('skate')");
+    const crashQteSnap = await step(2);
+    if (!crashQteSnap.qteActive || crashQteSnap.activeQte?.label !== 'CRASH!') {
+      throw new Error('QTE "CRASH!" não disparou em 18-skate-crash-qte: ' + JSON.stringify(crashQteSnap));
+    }
+    await capture('18-skate-crash-qte.png', SKATE_MAX_TRIANGLES);
+
+    // 19. Skate boardwalk entry with CRASH! billboard shards + 1.2s invulnerability
+    await run("d.triggerGesture('swipe_down')");
+    const skateEntrySnap = await step(10);
+    if (skateEntrySnap.modality !== 'skate' || !(skateEntrySnap.invulnRemainingSec > 0)) {
+      throw new Error('Entrada no Skate inválida em 19-skate-boardwalk: ' + JSON.stringify(skateEntrySnap));
+    }
+    await capture('19-skate-boardwalk.png', SKATE_MAX_TRIANGLES);
+
+    // 20. Skate Grind -> Ollie -> Kickflip combo trick over sunset boardwalk
+    let trickSnap = skateEntrySnap;
+    for (let i = 0; i < 40 && trickSnap.locomotion !== 'grind'; i += 1) {
+      trickSnap = await step(1);
+    }
+    if (trickSnap.locomotion === 'grind') {
+      await run("d.triggerGesture('swipe_up')");
+      await step(3);
+      await run("d.triggerGesture('swipe_left')");
+      trickSnap = await step(5);
+    } else {
+      await run("d.triggerGesture('swipe_up')");
+      await step(4);
+      await run("d.triggerGesture('swipe_left')");
+      trickSnap = await step(5);
+    }
+    if (
+      trickSnap.modality !== 'skate' ||
+      !(trickSnap.comboCount >= 2) ||
+      !(trickSnap.pendingFlow > 0 || trickSnap.flowScore > 0)
+    ) {
+      throw new Error('Manobra/combo de Skate inválido em 20-skate-grind-trick: ' + JSON.stringify(trickSnap));
+    }
+    await capture('20-skate-grind-trick.png', SKATE_MAX_TRIANGLES);
+
+    // 21. Skate -> Surf "SPLASH!" QTE transition prompt
+    await run("return d.triggerZoneTransition('surf')");
+    const splashQteSnap = await step(2);
+    if (!splashQteSnap.qteActive || splashQteSnap.activeQte?.label !== 'SPLASH!') {
+      throw new Error('QTE "SPLASH!" não disparou em 21-surf-splash-qte: ' + JSON.stringify(splashQteSnap));
+    }
+    await capture('21-surf-splash-qte.png', SKATE_MAX_TRIANGLES);
+
+    // 22. Surf wave carving & Tube Ride ("SPLASH!" resolved -> Surf)
+    await run("d.triggerGesture('swipe_up')");
+    const surfEntrySnap = await step(10);
+    if (surfEntrySnap.modality !== 'surf' || !(surfEntrySnap.invulnRemainingSec > 0)) {
+      throw new Error('Entrada no Surf inválida em 22-surf-wave-tube: ' + JSON.stringify(surfEntrySnap));
+    }
+    // Executa Cutback, desvia da pedra (s=106, [1.2, 4.2]) pela linha segura e entra no Tubo #1 (s=124..162, [1.3, 5.6])
+    await run("d.triggerGesture('tap')");
+    await step(10);
+    const stepZoneUntil = async (targetZoneDist, maxSteps = 900) => {
+      let cur = await step(0);
+      let used = 0;
+      while (used < maxSteps && cur.zoneDistanceMeters < targetZoneDist && !cur.cause) {
+        const rem = targetZoneDist - cur.zoneDistanceMeters;
+        const chunk = rem > 16 ? 30 : rem > 6 ? 12 : 4;
+        cur = await step(chunk);
+        used += chunk;
+      }
+      return cur;
+    };
+    await run("d.triggerGesture('swipe_left')");
+    await stepZoneUntil(114);
+    await run("d.triggerGesture('swipe_right')");
+    await stepZoneUntil(130);
+    await run("d.triggerGesture('hold_start')");
+    const tubeSnap = await step(12);
+    if (
+      tubeSnap.modality !== 'surf' ||
+      (tubeSnap.locomotion !== 'tube' && tubeSnap.locomotion !== 'special') ||
+      !(tubeSnap.comboCount >= 2)
+    ) {
+      throw new Error('Tube Ride de Surf inválido em 22-surf-wave-tube: ' + JSON.stringify(tubeSnap));
+    }
+    await capture('22-surf-wave-tube.png', SKATE_MAX_TRIANGLES);
+    await run("d.triggerGesture('hold_end')");
+    await step(2);
+
+    // 23. Surf -> Snowboard "FREEZE!" QTE transition prompt
+    await run("return d.triggerZoneTransition('snowboard')");
+    const freezeQteSnap = await step(2);
+    if (!freezeQteSnap.qteActive || freezeQteSnap.activeQte?.label !== 'FREEZE!') {
+      throw new Error('QTE "FREEZE!" não disparou em 23-snowboard-freeze-qte: ' + JSON.stringify(freezeQteSnap));
+    }
+    await capture('23-snowboard-freeze-qte.png', SKATE_MAX_TRIANGLES);
+
+    // 24. Snowboard alpine carving, Backflip & Slalom ("FREEZE!" resolved -> Snowboard)
+    await run("d.triggerGesture('hold_end')");
+    const snowEntrySnap = await step(10);
+    if (snowEntrySnap.modality !== 'snowboard' || !(snowEntrySnap.invulnRemainingSec > 0)) {
+      throw new Error('Entrada no Snowboard inválida em 24-snowboard-alpine: ' + JSON.stringify(snowEntrySnap));
+    }
+    // Alinha no kicker alpino em s = 68..76 (x = 2.1) e executa Backflip no ar
+    await touch('touchStart', 195, 570);
+    await touch('touchMove', 238, 570);
+    await touch('touchEnd');
+    await stepZoneUntil(71);
+    await run("d.triggerGesture('swipe_up')");
+    await step(4);
+    await run("d.triggerGesture('swipe_up')");
+    const snowAirSnap = await step(6);
+    if (
+      snowAirSnap.modality !== 'snowboard' ||
+      !(snowAirSnap.comboCount >= 2) ||
+      !(snowAirSnap.pendingFlow > 0 || snowAirSnap.flowScore > 0)
+    ) {
+      throw new Error('Manobra/combo de Snowboard inválido em 24-snowboard-alpine: ' + JSON.stringify(snowAirSnap));
+    }
+    await capture('24-snowboard-alpine.png', SKATE_MAX_TRIANGLES);
+
+    // Retry instantâneo zero-realocação entre todas as 4 zonas (Snowboard -> Parkour):
+    // renderer.info.memory.{geometries,textures} deve permanecer invariante!
+    const memBefore = await run('return d.getSceneInfo().memory');
+    await run("document.getElementById('pause').click(); document.getElementById('restart').click()");
+    const afterRetrySnap = await step(24);
+    const memAfter = await run('return d.getSceneInfo().memory');
+    if (
+      afterRetrySnap.modality !== 'parkour' ||
+      memAfter.geometries !== memBefore.geometries ||
+      memAfter.textures !== memBefore.textures
+    ) {
+      throw new Error(
+        `Vazamento/realocação de memória no retry multi-zona (Snowboard -> Parkour): ${JSON.stringify(memBefore)} -> ${JSON.stringify(memAfter)} (modality=${afterRetrySnap.modality})`,
+      );
+    }
 
     // Mesma simulação, inclusive ao destruir e recriar os alvos de HDR.
     const graphics = [];
@@ -953,6 +1219,7 @@ async function main() {
       },
       snapshot: finalMetrics.snapshot,
       checkpoints,
+      memoryInvariance: { before: memBefore, after: memAfter },
       graphics,
       consoleErrors,
       exceptions,

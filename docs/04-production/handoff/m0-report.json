@@ -1,0 +1,234 @@
+{
+  "timestamp": "2026-12-31T01:05:12.026Z",
+  "url": "http://127.0.0.1:51278/?bench=1",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "budgets": {
+    "maxDrawCalls": 150,
+    "maxTriangles": 600000
+  },
+  "coldStartMs": 1841.8000000002794,
+  "metrics": {
+    "drawCalls": 87,
+    "triangles": 56448,
+    "fpsAvg": 1.721017180499095,
+    "frameMsP95": 603.5999999999995,
+    "heapUsedMb": 30.910249710083008,
+    "currentTier": "high"
+  },
+  "snapshot": {
+    "distanceMeters": 47.13333333333343,
+    "lateralX": 3.999999761621685,
+    "laneIndex": null,
+    "y": 0,
+    "speedMps": 14,
+    "locomotion": "run",
+    "coins": 0
+  },
+  "checkpoints": [
+    {
+      "pathName": "08-duelo.png",
+      "drawCalls": 113,
+      "triangles": 74084,
+      "snapshot": {
+        "distanceMeters": 4.2,
+        "lateralX": 0,
+        "laneIndex": null,
+        "y": 0,
+        "speedMps": 14,
+        "locomotion": "run",
+        "coins": 0
+      }
+    },
+    {
+      "pathName": "09-bifurcacao.png",
+      "drawCalls": 93,
+      "triangles": 60228,
+      "snapshot": {
+        "distanceMeters": 55.30000000000013,
+        "lateralX": 3.999998995475743,
+        "laneIndex": null,
+        "y": 0.25875000000001486,
+        "speedMps": 14,
+        "locomotion": "run",
+        "coins": 0
+      }
+    },
+    {
+      "pathName": "10-mural.png",
+      "drawCalls": 81,
+      "triangles": 58612,
+      "snapshot": {
+        "distanceMeters": 79.80000000000022,
+        "lateralX": 5.149999999999067,
+        "laneIndex": null,
+        "y": 2.3499790932731313,
+        "speedMps": 14,
+        "locomotion": "wall",
+        "coins": 0
+      }
+    },
+    {
+      "pathName": "11-voo.png",
+      "drawCalls": 84,
+      "triangles": 59980,
+      "snapshot": {
+        "distanceMeters": 88.93735069444469,
+        "lateralX": 2.9714502025239975,
+        "laneIndex": null,
+        "y": 3.901645759939799,
+        "speedMps": 14.881604166666664,
+        "locomotion": "jump",
+        "coins": 0
+      }
+    },
+    {
+      "pathName": "12-arco.png",
+      "drawCalls": 109,
+      "triangles": 68516,
+      "snapshot": {
+        "distanceMeters": 348.723005208334,
+        "lateralX": 4.457692333443372,
+        "laneIndex": null,
+        "y": 0,
+        "speedMps": 17.592645833333343,
+        "locomotion": "run",
+        "coins": 0
+      }
+    },
+    {
+      "pathName": "13-resultado.png",
+      "drawCalls": 83,
+      "triangles": 52496,
+      "snapshot": {
+        "distanceMeters": 369.0744593750007,
+        "lateralX": 4.457692333443372,
+        "laneIndex": null,
+        "y": 0,
+        "speedMps": 17.79820833333333,
+        "locomotion": "run",
+        "coins": 0
+      }
+    },
+    {
+      "pathName": "14-mercado.png",
+      "drawCalls": 78,
+      "triangles": 54768,
+      "snapshot": {
+        "distanceMeters": 78.70833333333357,
+        "lateralX": -2.9230769230769234,
+        "laneIndex": null,
+        "y": -1.6,
+        "speedMps": 15.5,
+        "locomotion": "slide",
+        "coins": 0
+      }
+    },
+    {
+      "pathName": "15-marquise.png",
+      "drawCalls": 68,
+      "triangles": 57016,
+      "snapshot": {
+        "distanceMeters": 93.73983437500024,
+        "lateralX": 4.0001573292738835,
+        "laneIndex": null,
+        "y": -2.714750959821375,
+        "speedMps": 12.94714583333333,
+        "locomotion": "run",
+        "coins": 0
+      }
+    }
+  ],
+  "graphics": [
+    {
+      "tier": "high",
+      "hdr": true,
+      "environmentReady": true,
+      "shadowSize": 1024,
+      "bloom": true,
+      "antialias": "MSAA 4x",
+      "pixelRatio": 1,
+      "textures": 15,
+      "drawCalls": 70,
+      "triangles": 59976
+    },
+    {
+      "tier": "medium",
+      "hdr": true,
+      "environmentReady": true,
+      "shadowSize": 768,
+      "bloom": false,
+      "antialias": "hardware",
+      "pixelRatio": 0.88,
+      "textures": 13,
+      "drawCalls": 68,
+      "triangles": 59974
+    },
+    {
+      "tier": "low",
+      "hdr": true,
+      "environmentReady": true,
+      "shadowSize": 512,
+      "bloom": false,
+      "antialias": "hardware",
+      "pixelRatio": 0.8,
+      "textures": 13,
+      "drawCalls": 60,
+      "triangles": 45604
+    },
+    {
+      "tier": "minimal",
+      "hdr": true,
+      "environmentReady": true,
+      "shadowSize": 0,
+      "bloom": false,
+      "antialias": "hardware",
+      "pixelRatio": 0.75,
+      "textures": 11,
+      "drawCalls": 31,
+      "triangles": 35540
+    },
+    {
+      "tier": "high",
+      "hdr": true,
+      "environmentReady": true,
+      "shadowSize": 1024,
+      "bloom": true,
+      "antialias": "MSAA 4x",
+      "pixelRatio": 1,
+      "textures": 15,
+      "drawCalls": 70,
+      "triangles": 59976
+    }
+  ],
+  "consoleErrors": [],
+  "exceptions": [],
+  "logErrors": [],
+  "artifacts": [
+    "01-title-mobile.png",
+    "02-gameplay-run.png",
+    "03-gameplay-jump.png",
+    "04-gameplay-action.png",
+    "05-thumbnail-48px.png",
+    "06-closeup-avatar.png",
+    "07-gameover-poster.png",
+    "08-duelo.png",
+    "09-bifurcacao.png",
+    "10-mural.png",
+    "11-voo.png",
+    "12-arco.png",
+    "13-resultado.png",
+    "14-mercado.png",
+    "15-marquise.png",
+    "m0-report.json"
+  ],
+  "checks": {
+    "zeroRuntimeErrors": true,
+    "metricsAvailable": true,
+    "drawCallsWithinBudget": true,
+    "trianglesWithinBudget": true
+  },
+  "passed": true
+}

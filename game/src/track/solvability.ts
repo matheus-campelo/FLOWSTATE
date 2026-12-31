@@ -19,6 +19,7 @@ import {
   type ObstacleDescriptor,
   type SolvabilityMetrics,
 } from '../core/contracts';
+import type { AraraCourse } from '../modes/parkour/arara-course';
 
 /** Vão livre mínimo vertical exigido para passagem segura por slide (m). */
 const MIN_SLIDE_CLEARANCE_METERS = 0.9;
@@ -144,7 +145,11 @@ export function isAssistiveObstacle(obstacle: ObstacleDescriptor): boolean {
   return (
     obstacle.kind === 'wall_run_panel' ||
     obstacle.kind === 'ramp' ||
-    obstacle.kind === 'grind_rail'
+    obstacle.kind === 'grind_rail' ||
+    obstacle.kind === 'bounce_awning' ||
+    obstacle.kind === 'zip_cable' ||
+    obstacle.kind === 'halfpipe_wall' ||
+    obstacle.kind === 'ice_patch'
   );
 }
 
@@ -182,6 +187,11 @@ export function isHardBlocker(
     case 'wall_run_panel':
     case 'ramp':
     case 'grind_rail':
+    case 'bounce_awning':
+    case 'zip_cable':
+    case 'halfpipe_wall':
+    case 'wave_tube':
+    case 'ice_patch':
       return false;
   }
 }
@@ -433,5 +443,113 @@ export function validateChunkSolvability(
     reason: null,
     metrics,
     reachableExitMask: reachableExit & exitMask,
+  };
+}
+
+export interface ContinuousCourseSolvabilityResult {
+  readonly solvable: boolean;
+  readonly reason: string | null;
+  readonly maxInteractiveGapMeters: number;
+  readonly hasCentralAbyss: boolean;
+}
+
+/**
+ * Valida solvabilidade e densidade de uma pista contínua (`AraraCourse`):
+ * - Zero sobreposição lateral entre pisos no mesmo nível.
+ * - Presença do abismo central `(0.9, 2.1)` na bifurcação `53..106 m`.
+ * - Nenhum trecho estéril > `maxAllowedGapMeters` (padrão `25 m`) entre elementos interativos.
+ * - Nenhum bloqueador letal fechando toda a largura `[-5.6, 5.6]`.
+ */
+export function validateContinuousCourseSolvability(
+  course: AraraCourse,
+  profile: MovementProfile,
+  speedMps: number,
+  maxAllowedGapMeters = 25,
+): ContinuousCourseSolvabilityResult {
+  const metrics = computeSolvabilityMetrics(profile, speedMps);
+
+  // 1. Verifica ausência de sobreposição lateral de pisos no mesmo plano vertical.
+  for (let i = 0; i < course.roofs.length; i += 1) {
+    const a = course.roofs[i]!;
+    for (let j = i + 1; j < course.roofs.length; j += 1) {
+      const b = course.roofs[j]!;
+      const zOverlap = Math.min(a.to, b.to) - Math.max(a.from, b.from);
+      if (zOverlap <= 0.05) continue;
+      const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      if (xOverlap <= 0.001) continue;
+      const yDiffStart = Math.abs(a.startY - b.startY);
+      const yDiffEnd = Math.abs(a.endY - b.endY);
+      if (yDiffStart < 0.5 && yDiffEnd < 0.5) {
+        return {
+          solvable: false,
+          reason: `Sobreposição lateral de pisos (${xOverlap.toFixed(3)} m) entre ${a.kind}[${a.from}..${a.to}] e ${b.kind}[${b.from}..${b.to}].`,
+          maxInteractiveGapMeters: 0,
+          hasCentralAbyss: false,
+        };
+      }
+    }
+  }
+
+  // 2. Verifica abismo central livre (0.9, 2.1) em s = 60 m.
+  const abyssMidFloor = course.floor(1.5, 60, 10);
+  const hasCentralAbyss = !Number.isFinite(abyssMidFloor);
+  if (!hasCentralAbyss) {
+    return {
+      solvable: false,
+      reason: 'Abismo central (0.9, 2.1) em s=60 m está fechado por piso.',
+      maxInteractiveGapMeters: 0,
+      hasCentralAbyss: false,
+    };
+  }
+
+  // 3. Verifica que barreiras/reservatórios/canos não fecham toda a largura [-5.6, 5.6].
+  for (let i = 0; i < course.hazards.length; i += 1) {
+    const h = course.hazards[i]!;
+    if (h.kind === 'tank' || h.kind === 'hurdle' || h.kind === 'pipe') {
+      const width = h.right - h.left;
+      if (width >= 10.6 && h.kind !== 'pipe') {
+        return {
+          solvable: false,
+          reason: `Obstáculo ${h.kind} em s=${h.s} m bloqueia toda a largura (${width.toFixed(2)} m) a ${speedMps} m/s (G_max=${metrics.maxSafeGapMeters.toFixed(2)} m).`,
+          maxInteractiveGapMeters: 0,
+          hasCentralAbyss,
+        };
+      }
+    }
+  }
+
+  // 4. Mede o maior intervalo estéril entre elementos interativos em 0..360 m.
+  const points: number[] = [0, 360];
+  for (let i = 0; i < course.hazards.length; i += 1) {
+    points.push(course.hazards[i]!.s);
+  }
+  for (let i = 0; i < course.roofs.length; i += 1) {
+    const r = course.roofs[i]!;
+    if (r.kind === 'ramp' || r.kind === 'bridge' || r.kind === 'market') {
+      points.push(r.from, r.to);
+    }
+  }
+  points.sort((a, b) => a - b);
+
+  let maxGap = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const gap = points[i]! - points[i - 1]!;
+    if (gap > maxGap) maxGap = gap;
+  }
+
+  if (maxGap > maxAllowedGapMeters) {
+    return {
+      solvable: false,
+      reason: `Trecho estéril de ${maxGap.toFixed(1)} m excede limite de ${maxAllowedGapMeters} m.`,
+      maxInteractiveGapMeters: maxGap,
+      hasCentralAbyss,
+    };
+  }
+
+  return {
+    solvable: true,
+    reason: null,
+    maxInteractiveGapMeters: maxGap,
+    hasCentralAbyss,
   };
 }

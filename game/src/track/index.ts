@@ -25,3 +25,12 @@ export {
   type SolvabilitySimulationReport,
   type SolvabilitySimulatorOptions,
 } from './solvability-simulator';
+export {
+  ZoneDirector,
+  createZoneDirector,
+  getTransitionOnomatopoeia,
+  type ZoneCyclePhase,
+  type ZoneDirectorConfig,
+  type ZoneTransitionOutcome,
+  type ZoneTransitionRoute,
+} from './zone-director';

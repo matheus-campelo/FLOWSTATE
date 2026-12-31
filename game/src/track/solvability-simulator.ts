@@ -30,8 +30,10 @@ import {
   isAssistiveObstacle,
   isHardBlocker,
   validateChunkSolvability,
+  validateContinuousCourseSolvability,
   writeSolvabilityMetrics,
 } from './solvability';
+import { courseAt } from '../modes/parkour/arara-course';
 
 export interface SimulationFailure {
   readonly combinationIndex: number;
@@ -462,5 +464,58 @@ export function runSolvabilitySimulation(
     elapsedMs: Date.now() - startTime,
     speedReports,
     firstFailure,
+  };
+}
+
+export interface ContinuousSimulationReport {
+  readonly totalLaps: number;
+  readonly passedLaps: number;
+  readonly failedLaps: number;
+  readonly maxInteractiveGapMeters: number;
+  readonly firstFailureReason: string | null;
+}
+
+/**
+ * Valida 10.000 voltas procedurais contínuas de `courseAt(seed, lap)`
+ * nas velocidades mín/média/máx do perfil sem alocar objetos por tick.
+ */
+export function runContinuousCourseSimulation(
+  profile: MovementProfile,
+  totalLaps = 10_000,
+  seed = 20_261_231,
+): ContinuousSimulationReport {
+  const speeds = [
+    profile.baseSpeedMps,
+    (profile.baseSpeedMps + profile.maxSpeedMps) * 0.5,
+    profile.maxSpeedMps,
+  ];
+  let passed = 0;
+  let failed = 0;
+  let maxGap = 0;
+  let firstFailureReason: string | null = null;
+
+  for (let lap = 0; lap < totalLaps; lap += 1) {
+    const course = courseAt(seed + (lap % 97), lap);
+    const speed = speeds[lap % speeds.length]!;
+    const res = validateContinuousCourseSolvability(course, profile, speed, 25);
+    if (res.maxInteractiveGapMeters > maxGap) {
+      maxGap = res.maxInteractiveGapMeters;
+    }
+    if (res.solvable) {
+      passed += 1;
+    } else {
+      failed += 1;
+      if (firstFailureReason === null) {
+        firstFailureReason = `Lap ${lap} (variant=${course.variant}, salt=${course.proceduralSalt}) @ ${speed} m/s: ${res.reason ?? 'unknown'}`;
+      }
+    }
+  }
+
+  return {
+    totalLaps,
+    passedLaps: passed,
+    failedLaps: failed,
+    maxInteractiveGapMeters: maxGap,
+    firstFailureReason,
   };
 }

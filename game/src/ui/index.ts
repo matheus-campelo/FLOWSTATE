@@ -1,17 +1,8 @@
 /** Barrel export do módulo de UI e aplicação (`src/ui`). */
 
-export { GameHud, type HudCallbacks, type HudSyncOptions } from './hud';
+export { playArara, type FlowstateDebugApi } from './arara-game';
 export {
-  GameApp,
-  type DebugCameraPose,
-  type FlowstateDebugApi,
-  type GameAppOptions,
-  type PlatformBridge,
-  type PlatformHooks,
-  type PlatformInitializer,
-} from './game-app';
-export {
-  ChunkSyncBuffer,
+  Bitset128,
   DirtyHudTracker,
   IDLE_RENDER_INTERVAL_MS,
   QUALITY_SELECTION_LABELS,
@@ -24,9 +15,10 @@ export {
   formatDistanceValue,
   formatDistrictLabel,
   formatDistrictNumber,
+  formatQteGesturePrompt,
+  formatQuaseRecordMessage,
   formatSpeedKmh,
   shouldRenderFrameForState,
-  type CollectibleCollectedChecker,
   type DirtyHudChangeFlags,
   type DirtyHudFields,
   type FormattedDeathSummary,

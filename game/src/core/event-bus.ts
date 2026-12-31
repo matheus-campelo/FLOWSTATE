@@ -51,6 +51,13 @@ const ALL_EVENT_KEYS_RECORD: Readonly<Record<GameEventName, true>> = {
   'transition:complete': true,
   'hitstop:trigger': true,
   'perf:quality_change': true,
+  'combo:trick': true,
+  'combo:cash_in': true,
+  'combo:bail': true,
+  'qte:start': true,
+  'qte:resolve': true,
+  'overdrive:start': true,
+  'overdrive:end': true,
 };
 
 const ALL_EVENT_NAMES: readonly GameEventName[] = Object.keys(

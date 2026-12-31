@@ -3,6 +3,7 @@ import {
   LANE_MASK,
   hasCommonLane,
   type ChunkDescriptor,
+  type ObstacleKind,
 } from '../core/contracts';
 import {
   PARKOUR_BREATHER_CHUNK,
@@ -10,12 +11,16 @@ import {
   PARKOUR_PORTAL_CHUNK,
   PARKOUR_PROFILE,
 } from '../modes/parkour';
+import { courseAt } from '../modes/parkour/arara-course';
 import { ChunkStreamer } from './chunk-streamer';
 import { ObjectPool } from './object-pool';
 import {
   canChainChunks,
   computeSolvabilityMetrics,
+  isAssistiveObstacle,
+  isHardBlocker,
   validateChunkSolvability,
+  validateContinuousCourseSolvability,
 } from './solvability';
 
 describe('ObjectPool', () => {
@@ -307,5 +312,49 @@ describe('ChunkStreamer', () => {
     streamer.shiftOrigin(1000);
     const afterStart = ordered[0]?.zStartMeters ?? 0;
     expect(afterStart).toBeCloseTo(beforeStart - 1000, 6);
+  });
+});
+
+describe('Novos ObstacleKinds e solvabilidade contínua M0', () => {
+  it('classifica bounce_awning, zip_cable, halfpipe_wall, wave_tube e ice_patch sem bloquear faixas', () => {
+    const metrics = computeSolvabilityMetrics(PARKOUR_PROFILE, PARKOUR_PROFILE.baseSpeedMps);
+    const newKinds: readonly ObstacleKind[] = [
+      'bounce_awning',
+      'zip_cable',
+      'halfpipe_wall',
+      'wave_tube',
+      'ice_patch',
+    ];
+
+    for (const kind of newKinds) {
+      const obs = {
+        id: `test_${kind}`,
+        kind,
+        laneMask: LANE_MASK.CENTER,
+        zOffsetMeters: 10,
+        yOffsetMeters: 0,
+        widthMeters: 2,
+        heightMeters: 1.5,
+        lengthMeters: 4,
+      };
+      expect(isHardBlocker(obs, metrics)).toBe(false);
+      if (kind !== 'wave_tube') {
+        expect(isAssistiveObstacle(obs)).toBe(true);
+      }
+    }
+  });
+
+  it('valida abismo central, zero sobreposição lateral e ausência de trechos estéreis > 25 m na pista contínua', () => {
+    for (let lap = 0; lap < 20; lap += 1) {
+      const course = courseAt(2026, lap);
+      const res = validateContinuousCourseSolvability(
+        course,
+        PARKOUR_PROFILE,
+        PARKOUR_PROFILE.maxSpeedMps,
+      );
+      expect(res.solvable, `lap=${lap}: ${res.reason ?? ''}`).toBe(true);
+      expect(res.hasCentralAbyss).toBe(true);
+      expect(res.maxInteractiveGapMeters).toBeLessThanOrEqual(25);
+    }
   });
 });

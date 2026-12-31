@@ -75,3 +75,25 @@ export {
   type LocalBestStore,
   type RunnerHfsmOptions,
 } from './hfsm';
+
+export {
+  ComboChain,
+  ON_BEAT_BONUS_MULTIPLIER,
+  createComboChain,
+  type ComboBailReason,
+  type ComboCashInResult,
+} from './combo-chain';
+
+export {
+  KineticQte,
+  QTE_PRESETS,
+  getTransitionQtePreset,
+  createKineticQte,
+  type QteContextKind,
+  type QteOutcome,
+  type QteRoute,
+  type QteTriggerConfig,
+  type QteResolution,
+} from './kinetic-qte';
+
+export { AraraInput } from './arara-input';
