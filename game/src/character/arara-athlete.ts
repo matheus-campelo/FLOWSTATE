@@ -16,6 +16,7 @@ import type { SnowboardAthlete } from '../modes/snowboard/snowboard-race';
 import type { SurfAthlete } from '../modes/surf/surf-race';
 import { SLOPE, ink, chalk, sun } from '../render/arara-mesh';
 import { SkateRig } from './skate-rig';
+import { DROP_S } from '../modes/parkour/m0b-line';
 import { SurfSnowRig } from './surf-snow-rig';
 
 export type AthletePose =
@@ -775,9 +776,9 @@ export class AraraAthlete {
         forearmRx = i === 1 ? 0.87 : 0.52;
       }
 
-      this.legs[i]!.rotation.set(legRx, 0, legRz);
+      this.legs[i]!.rotation.set(legRx, 0, legRz, 'XYZ');
       this.calves[i]!.rotation.x = calfRx;
-      this.shoes[i]!.rotation.x = shoeRx;
+      this.shoes[i]!.rotation.set(shoeRx, 0, 0);
       this.arms[i]!.rotation.set(armRx, 0, armRz);
       this.forearms[i]!.rotation.x = forearmRx;
 
@@ -795,6 +796,74 @@ export class AraraAthlete {
       this.shadow.scale.set(0.62, slideAmt > 0 || roll ? 1.32 : 0.82, 1);
       this.shadow.material.opacity = (0.43 * fade) / (1 + Math.max(0, a.y - a.floor) * 0.42);
     }
+  }
+
+  /** Encaixe temporário do M0b. A prancha se aproxima rolando no mesmo
+   * plano, é recolhida no drop e leva os dois pés nos pontos de apoio. */
+  poseTransfer(a: Athlete, outline: boolean, spin: number) {
+    const line = a.trial;
+    if (!line) return;
+    const rig = this.skateRig;
+    const s = a.distance;
+    const arriving = clamp((DROP_S - s) / 10, 0, 1);
+    const pop = line.launchS ? clamp((s - line.launchS) / (DROP_S + 1.7 - line.launchS), 0, 1) : 1;
+    const airborne = a.motion === 'jump';
+    const grind = a.motion === 'grind';
+    const t = a.reducedMotion ? 1 : pop;
+    const catching = t * t * (3 - 2 * t);
+    const pitch = airborne ? clamp(a.vy * 0.022, -0.18, 0.34) : -Math.atan(SLOPE);
+    const roll = a.reducedMotion ? 0 : -Math.PI * 2 * pop;
+    const scale = 1.48;
+    const floorDelta = Number.isFinite(a.floor) ? Math.min(0, a.floor - a.y) : 0;
+    rig.setOutlineEnabled(outline);
+    rig.root.scale.setScalar(scale);
+    rig.root.position.set(
+      (a.x > 3.9 ? -1 : 1) * arriving * 1.4,
+      floorDelta * (1 - catching),
+      arriving * 1.64,
+    );
+    rig.boardPivot.position.set(0, 0.093 + (grind ? -0.025 : 0), 0);
+    rig.boardPivot.rotation.set(pitch, 0, roll);
+    if (!line.onBoard) return;
+    const spinAngle = airborne ? spin * Math.PI * 2 : 0;
+    this.root.rotation.y += spinAngle;
+    const carve = clamp(a.vx * 0.031, -0.31, 0.31);
+    const wobble = a.reducedMotion ? 0 : Math.sin(a.time * 6.1);
+    const stumble = a.stumble > 0.03;
+    const tuck = clamp(a.impact * 0.76 + (airborne ? 0.65 : a.slide > 0 ? 1 : 0), 0, 1);
+    const height = 1.01 - 0.17 * tuck - (grind ? 0.058 : 0) + wobble * 0.012;
+    const stance = 1.27 + 0.08 * wobble;
+    this.hips.position.set(0, height, 0);
+    this.hips.rotation.set(0, stance, 0);
+    this.torso.rotation.set(-0.39 - tuck * 0.47 + carve, -0.72, 0.22 + (stumble ? 0.19 : 0));
+    this.head.rotation.set(0.36 + 0.22 * tuck, -0.45, -0.19);
+    const width = grind ? 1.43 : airborne ? 1.05 : stumble ? 1.13 : 0.57;
+    const balance = wobble * (grind ? 0.16 : 0.07);
+    const sin = Math.sin(stance), cos = Math.cos(stance);
+    for (let i = 0; i < 2; i++) {
+      const k = i * 2 - 1;
+      // Cinemática inversa de dois segmentos. Do centro do quadril até
+      // o tornozelo, cada pé mantém a distância ao shape mesmo no ollie.
+      const ankleZ = -k * 0.272 * Math.cos(pitch);
+      const ankleY = (rig.boardPivot.position.y + 0.045) * scale + 0.143 - ankleZ * Math.sin(pitch);
+      const dx = 0.049 * cos - ankleZ * sin - k * 0.115;
+      const dz = 0.049 * sin + ankleZ * cos;
+      const vertical = Math.hypot(dx, height - ankleY);
+      const reach = clamp(Math.hypot(vertical, dz), 0.08, 0.825);
+      const thigh = 0.418, shin = 0.408;
+      const bend = Math.acos(clamp(
+        (reach * reach - thigh * thigh - shin * shin) / (2 * thigh * shin), -1, 1,
+      ));
+      const lift = Math.atan2(-dz, vertical) +
+        Math.atan2(shin * Math.sin(bend), thigh + shin * Math.cos(bend));
+      const spread = Math.atan2(dx, height - ankleY);
+      this.legs[i]!.rotation.set(lift, 0, spread, 'ZXY');
+      this.calves[i]!.rotation.x = -bend;
+      this.shoes[i]!.rotation.set(bend - lift, -0.24 * (k + 1), -spread + pitch, 'XYZ');
+      this.arms[i]!.rotation.set(0.1 + k * (0.46 - carve), 0, width * k + balance - carve * 0.76);
+      this.forearms[i]!.rotation.x = 0.41 + k * 0.11 + 0.24 * tuck;
+    }
+    this.shadow.scale.set(0.57, 1.12, 1);
   }
 
   /**

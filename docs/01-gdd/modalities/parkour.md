@@ -10,6 +10,10 @@ O [percurso de 360 m](../../04-production/m0-voo-da-arara.md) tem largura de `11
 - **Linhas e resposta da cidade.** No mural, tocar no aviso de saída ou puxar para cima impulsiona o atleta para a passarela. Na linha baixa do mercado o aviso pede passagem por baixo. A lona cede e se recupera quando o atleta cai sobre ela. O tanque só concede o raspão depois de ultrapassado com folga lateral, inclusive em baixa velocidade.
 - **Rejogabilidade & disputa:** a volta 0 traz duelo determinístico de 360 m; a partir da volta 1, `courseAt(seed, lap)` alterna entre `64` variações procedurais mantendo a rival adaptativa ativa além de `378 m`.
 
+### M0b · experiência isolada
+
+A [linha de 278 m](../../04-production/m0b.md) é acessível com `?m0b=1`. Usa o mesmo atleta, a mesma intenção por toque e o mesmo combo. No alto da rampa à direita, saltar com impulso e pousar no desenho prolonga a sequência até o próximo ollie. Se a parábola cruzar o trilho na descida, entra em grind. A linha baixa e o pouso impreciso também chegam ao fim. Este teste não habilita zona completa, progressão ou recordes no jogo padrão.
+
 > Contrato de referência agnóstico de engine em [`PARKOUR_PROFILE`](../../../game/src/modes/parkour/parkour-profile.ts), [`difficulty-curve.ts`](../../../game/src/core/difficulty-curve.ts), [`combo-chain.ts`](../../../game/src/core/combo-chain.ts), [`kinetic-qte.ts`](../../../game/src/core/kinetic-qte.ts) e [`parkour-chunks.ts`](../../../game/src/modes/parkour/parkour-chunks.ts).
 
 ---

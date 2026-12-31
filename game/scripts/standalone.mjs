@@ -3,7 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { build } from 'vite';
 
-const destination = process.argv[2] ?? 'qa-artifacts/FLOWSTATE-Voo-da-Arara.html';
+const trial = process.argv.includes('--m0b');
+const destination = process.argv.slice(2).find(arg => arg !== '--m0b') ??
+  (trial ? 'qa-artifacts/FLOWSTATE-M0b.html' : 'qa-artifacts/FLOWSTATE-Voo-da-Arara.html');
 const { output } = await build({
   configFile: false,
   logLevel: 'error',
@@ -31,6 +33,10 @@ let html = readFileSync('index.html', 'utf8')
     '<script type="module" src="/src/main.ts"></script>',
     () => '<script type="module">' + script.code.replace(/<\/script/gi, '<\\/script') + '</script>',
   );
+if (trial) {
+  html = html.replace('<div id="app"></div>', '<div id="app" data-m0b></div>');
+  if (!html.includes('id="app" data-m0b')) throw new Error('Entrada do M0b não encontrada');
+}
 const mime = {
   svg: 'image/svg+xml',
   woff: 'font/woff',

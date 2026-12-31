@@ -18,6 +18,17 @@ function reach(a: Athlete, goal: number, course = base, speed?: number) {
 }
 
 describe('Voo da Arara · manobras nos pontos de contato', () => {
+  it('confere o degrau lateral no mesmo metro usado pela gravidade', () => {
+    // 1,44 m depois do começo da rampa, a altura ainda é 18,5 cm. Ao fim
+    // deste passo a testa está acima do limite de 19 cm e deve defletir.
+    const a = athlete(166.44, -0.02);
+    a.controls.target = 3;
+    a.step(base, 14);
+    expect(a.x).toBeLessThanOrEqual(0);
+    expect(a.grounded).toBe(true);
+    expect(a.floor).toBe(0);
+  });
+
   it('aceita o toque 150 ms adiantado na claraboia uma vez e esquece um toque muito anterior', () => {
     for (const offset of [0, 0.15, 0.25]) {
       const a = athlete(19.5 - 14 * offset, 0);

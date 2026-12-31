@@ -2,6 +2,8 @@
 export const LENGTH = 360;
 export const EDGE = 5.6;
 export const WALL_X = 5.15;
+export const LAUNCH_MIN = 174.5;
+export const LAUNCH_MAX = 179.8;
 
 /** Abertura central real entre `market` [-5.6, 0.5] e `ramp/mural` [2.2, 5.6]. */
 export const ABYSS_LEFT = 0.5;

@@ -84,7 +84,7 @@ export function roof(b: Batch, r: Roof) {
   }
   for (let a = r.from; a < r.to; a += 2) {
     const z = Math.min(a + 2, r.to);
-    const net = r.kind === 'awning' && r.from === 65;
+    const net = r.kind === 'awning' && (r.from === 65 || r.from === 53);
     if (net) {
       // A rede de resgate deixa passar a vista para o viaduto e o trem lá embaixo.
       paint(l, l + 0.25, a, z, teal);

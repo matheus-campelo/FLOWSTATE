@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { DROP_S, type M0bLine } from '../modes/parkour/m0b-line';
+import { chargedRail, dropRail, trialStreet } from './m0b-deck';
 import { RacePipeline } from './race-pipeline';
 import { SurfaceMaps, finishGeometry, Finish, contactShadow } from './surface-maps';
 import { AraraAthlete, type AthletePose } from '../character/arara-athlete';
@@ -642,6 +644,7 @@ export class AraraScene {
   private camY = 0;
   private prevTime = -1;
   private bridge?: T.Mesh;
+  private railPaint?: T.Mesh;
 
   private transientPose: AthletePose | null = null;
   private transientPoseUntil = 0;
@@ -661,7 +664,7 @@ export class AraraScene {
     }),
   );
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly trial?: M0bLine) {
     this.renderer = new T.WebGLRenderer({
       canvas,
       antialias: true,
@@ -694,7 +697,7 @@ export class AraraScene {
 
     this.macaws = createFlyingMacaws(this.material, 12);
     this.cableCar = createCableCar(this.material);
-    this.clotheslines = createAnimatedClotheslines(this.material, 24);
+    this.clotheslines = createAnimatedClotheslines(this.material, 24, !!this.trial);
     this.skateScenery = new SkateScenery(this.maps);
     this.skateScenery.setVisible(false);
     this.surfScenery = new SurfScenery(this.maps);
@@ -834,7 +837,8 @@ export class AraraScene {
   private buildScenery() {
     for (let i = 0; i < LENGTH; i += 30) {
       const b = new Batch();
-      street(b, i, (i / 30) % 3);
+      street(b, i, (i / 30) % 3, !!this.trial);
+      if (this.trial) trialStreet(b, i);
       if (i === 60) {
         viaduct(b);
         for (let z = 55; z < 86; z += 2) b.box(6.02, 3.5, z, 0.5, 13, 2, teal);
@@ -842,16 +846,23 @@ export class AraraScene {
       }
       if (i === 30) tower(b, 46, -1);
       if (i === 90) tower(b, 106, 1);
-      if (i === 180) tower(b, 194, 1);
+      if (i === 180 && !this.trial) tower(b, 194, 1);
       if (i === 240) tower(b, 254, -1);
-      if (i % 90 === 0) pennants(b, i + (i === 0 ? 26 : 13));
-      if (i === 330) arch(b, LENGTH - 1);
+      if (i % 90 === 0 && (!this.trial || i < 180)) pennants(b, i + (i === 0 ? 26 : 13));
+      if (i === 330 && !this.trial) arch(b, LENGTH - 1);
       this.add(i, i + 30, b.mesh(this.material), 0, 0, null, true);
     }
 
-    const base = courses[0]!;
-    for (let k = 0; k < 2; k++) {
-      const course = courses[k]!;
+    if (this.trial) {
+      const power = new Batch();
+      chargedRail(power);
+      this.railPaint = power.mesh(this.material);
+      this.railPaint.visible = false;
+      this.scene.add(this.railPaint);
+    }
+    const base = this.trial?.course ?? courses[0]!;
+    for (let k = 0; k < (this.trial ? 1 : 2); k++) {
+      const course = k ? courses[k]! : base;
       for (const r of course.roofs) {
         const isSplit = r.from === 131;
         if (!isSplit && k) continue;
@@ -876,7 +887,8 @@ export class AraraScene {
     for (let i = 0; i < base.hazards.length; i++) {
       const h = base.hazards[i]!;
       const b = new Batch();
-      hazard(b, h);
+      if (this.trial && h.kind === 'grind_rail') dropRail(b);
+      else hazard(b, h);
       const halfSpan = Math.max(3, h.depth * 0.5 + 1.5);
       this.add(h.s - halfSpan, h.s + halfSpan, b.mesh(this.material), 0, 0, h);
     }
@@ -1521,8 +1533,12 @@ export class AraraScene {
     // enquadra os dois atletas, sem empurrar o jogador até a borda no mural.
     const road = center(s);
     const curve = clamp((center(s + 9) - road) / 9, -0.35, 0.35);
-    const back = 4.72 + portrait * 0.54 + start * 0.42 + 0.16 * wall - qte * 0.18 + abyss * 0.18;
-    const lateral = a.x * 0.93 - start * 0.92 - wall * 1.18 - curve * back * 0.69;
+    const skating = this.trial ? clamp((s - DROP_S + 7) * 0.066, 0, 1) * motion : 0;
+    const track = this.trial?.grindS ? clamp(Math.min(s - this.trial.grindS, 250 - s) / 6, 0, 1) : 0;
+    const orbit = skating * (0.166 + 0.181 * track);
+    const back = 4.72 + portrait * 0.54 + start * 0.42 + 0.16 * wall - qte * 0.18 +
+      abyss * 0.18 - skating * 0.59;
+    const lateral = a.x * 0.93 - start * 0.92 - wall * 1.18 - (curve * 0.69 + orbit) * back;
     const height = a.y < 0 ? a.y : a.y * (0.68 + 0.32 * wall);
     this.camX += (lateral - this.camX) * ease;
     this.camY += (height - this.camY) * ease;
@@ -1538,20 +1554,21 @@ export class AraraScene {
 
     // Limitar pelo ângulo projetado evita cortar o tênis na marquise ou
     // esconder a cabeça atrás do placar no ápice. Sem perseguição da passada.
-    const pitch = 0.198 + wall * 0.187 + abyss * 0.047 + Math.max(0, this.camY) * 0.021;
-    const yaw = curve * 0.64 + wall * 0.111 - start * 0.016 + clamp(a.vx * 0.006, -0.05, 0.05);
+    const pitch = 0.198 - skating * 0.042 + wall * 0.187 + abyss * 0.047 + Math.max(0, this.camY) * 0.021;
+    const yaw = orbit + curve * 0.64 + wall * 0.111 - start * 0.016 + clamp(a.vx * 0.006, -0.05, 0.05);
     const tanHalf = Math.tan(this.cam.fov * Math.PI / 360);
     const maxSide = back * this.cam.aspect * tanHalf * 0.62;
     const aim = a.x - back * Math.tan(yaw);
     const cx = clamp(this.camX, aim - maxSide, aim + maxSide);
     const forward = back * Math.cos(yaw) + (a.x - cx) * Math.sin(yaw);
     const cy = clamp(
-      2.97 + this.camY + wall * 1.03 + abyss * 0.38 - 0.085 * a.impact * motion,
+      2.97 - 0.49 * skating + this.camY + wall * 1.03 + abyss * 0.38 - 0.085 * a.impact * motion,
       a.y + 2.16 + forward * Math.tan(pitch - Math.atan(0.56 * tanHalf)),
       a.y + forward * Math.tan(pitch + Math.atan(0.64 * tanHalf)),
     );
     this.cam.position.set(road + cx, cy, back);
-    const roll = (wall * 0.072 - a.vx * 0.0036 - curve * 0.12 + qte * 0.017) * motion;
+    const banking = this.trial?.onBoard ? clamp(a.vx * 0.0038, -0.042, 0.042) : 0;
+    const roll = (wall * 0.072 - a.vx * 0.0036 - curve * 0.12 + qte * 0.017 - banking) * motion;
     this.cam.rotation.set(-pitch, -yaw, roll, 'YXZ');
 
     if (this.debugPose) {
@@ -1738,9 +1755,9 @@ export class AraraScene {
       this.procHazardCounts.set(PROC_KINDS[i]!, 0);
     }
 
-    for (let offset = 0; offset <= 1; offset++) {
+    for (let offset = 0; offset <= (this.trial ? 0 : 1); offset++) {
       const targetLap = lap + offset;
-      const course = courseAt(race.seed, targetLap);
+      const course = this.trial?.course ?? courseAt(race.seed, targetLap);
       const lapStartS = offset * LENGTH;
 
       // Coletáveis instanciados (<= 2 DC)
@@ -2189,7 +2206,8 @@ export class AraraScene {
     this.skateScenery.setVisible(false);
     this.surfScenery.setVisible(false);
     this.snowboardScenery.setVisible(false);
-    this.player.setModality('parkour');
+    const board = this.trial !== undefined && s >= DROP_S - 10;
+    this.player.setModality(board ? 'skate' : 'parkour');
     this.rival.setModality('parkour');
 
     const dt = Math.max(0, a.time - this.prevTime);
@@ -2206,7 +2224,7 @@ export class AraraScene {
       const offset = part.end < s - 9 ? 1 : part.start > s + far ? -1 : 0;
       const z = part.start + offset * LENGTH - s;
       const index = Math.max(0, lap + offset);
-      const activeCourse = courseAt(race.seed, index);
+      const activeCourse = this.trial?.course ?? courseAt(race.seed, index);
 
       let matchesVariant = true;
       if (part.isBridgeSplit) {
@@ -2234,6 +2252,9 @@ export class AraraScene {
       }
     }
 
+    if (this.railPaint) {
+      this.railPaint.visible = !!this.trial?.charged || a.motion === 'grind';
+    }
     this.updateCollectiblesAndProps(race, far);
 
     this.contacts.visible = this.contacts.count > 0;
@@ -2268,6 +2289,11 @@ export class AraraScene {
       this.transientPoseStart,
       this.spinDirection,
     );
+    if (board) {
+      this.player.poseTransfer(a, quality.outlineEnabled,
+        this.transientPose === 'flip' && a.time < this.transientPoseUntil
+          ? this.spinDirection * Math.min(1, (a.time - this.transientPoseStart) / 0.38) : 0);
+    }
     if (rivalVisible) {
       const overlap = clamp(Math.abs(a.x - b.x) * 0.75 + Math.max(0, gap) * 0.36, 0.2, 1);
       const rivalOutline = quality.outlineEnabled && !compact && Math.abs(gap) <= 18;
@@ -2309,19 +2335,26 @@ export class AraraScene {
       }
     }
 
-    const burst = a.boost > 0 || a.overdriveLeft > 0 || (race.result !== '' && a.distance < 385);
+    const sparks = !!this.trial && a.motion === 'grind';
+    const burst = sparks || a.boost > 0 || a.overdriveLeft > 0 || (race.result !== '' && a.distance < 385);
     this.confetti.visible = burst && !this.reduced;
     if (this.confetti.visible) {
       this.confetti.count = Math.min(56, quality.particleBudget);
       for (let i = 0; i < this.confetti.count; i++) {
         const t = (a.time * 1.8 + i * 0.618) % 1;
-        this.scratch.position.set(
+        if (sparks) {
+          this.scratch.position.set(
+            center(s) + a.x + (i % 2 ? 1 : -1) * (0.06 + t * (0.12 + (i % 5) * 0.21)),
+            a.y - s * SLOPE + t * (0.25 * (i % 5) - t * 1.46),
+            -s + 0.16 + t * 2.33,
+          );
+        } else this.scratch.position.set(
           center(s) + a.x + (i % 2 ? 1 : -1) * (0.38 + t * ((i % 4) + 1)),
           a.y - s * SLOPE + 0.1 + Math.sin(t * Math.PI) * ((i % 5) + 1) * 0.58,
           -s + t * 3.2 - 0.7,
         );
         this.scratch.rotation.set(t * 12, i, t * 8);
-        this.scratch.scale.setScalar(1);
+        this.scratch.scale.setScalar(sparks ? 0.92 * (1 - t) : 1);
         this.scratch.updateMatrix();
         this.confetti.setMatrixAt(i, this.scratch.matrix);
       }

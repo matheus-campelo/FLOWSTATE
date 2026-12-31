@@ -194,6 +194,9 @@
   background: #fffa;
   margin: 0 0.55em;
 }
+.choices[hidden] + .go {
+  margin-top: clamp(22px, 4vh, 48px);
+}
 .choices,
 .arara .go {
   width: clamp(270px, min(31vw, 47vh), 420px);

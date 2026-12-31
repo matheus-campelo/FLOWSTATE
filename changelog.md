@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0b · passagem jogável em trecho isolado — 2026-12-31
+
+- Matheus autorizou experimentar a ligação entre parkour e skate após estabilizar os controles. A [pista de 278 m](docs/04-production/m0b.md) preserva corpo, combo e impulso. A marca do pouso e o brilho do único trilho indicam a próxima oportunidade. Há saída manual, passagem baixa, recuperação e repetição sem gravar recordes. M1 e M2 seguem congelados.
+- Uma busca com 1.024 trajetórias geradas encontrou 197 quedas em emendas. O limite lateral usava a distância anterior à integração. Corrigida a consulta para o mesmo ponto do piso, 1.024 chegaram ao fim. O teste de toque começa as três rotas com um vault deliberado para separar o efeito do pouso de um tropeço inicial.
+- Windows, Node 22.23.5. Typecheck, lint, 195 testes em 29 arquivos, seleção de 31 testes, build e orçamento de 2.190.427 B passaram. Vite avisa sobre o tamanho de vendor-three. QA Chromium 390 × 844 padrão passou e o HTML isolado completou as rotas em 17,97 / 19,85 / 19,80 s de simulação. Aparelho, entrevista, nota e aprovação pendentes.
+
 ## M0 · leitura da pista, pouso visível e corrida sobre a cidade — 2026-12-31
 
 - A câmera cortava a rival e os pés na descida. Enquadramento limitado pela projeção, rastro duplo só em ação, ilha de casas, trem, torres, vegetação e pinceladas na pista. Corrigidos a fase da passada, a direção do giro e o instante do rolamento. Equipamento e fichas redesenhados.

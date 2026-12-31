@@ -20,11 +20,12 @@
  */
 
 import { spawn } from 'node:child_process';
+import { checkTrial } from './m0b-qa.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +39,7 @@ const MAX_DRAW_CALLS = 150;
 const MAX_TRIANGLES = 600_000;
 const SKATE_MAX_TRIANGLES = 100_000;
 const nativeGL = process.argv.includes('--native-gl');
+const trial = process.argv.includes('--m0b');
 
 function resolveChromeBin() {
   if (process.env.CHROME_PATH) {
@@ -669,7 +671,9 @@ async function main() {
   try {
     const startedServer = await startStaticServer(DIST_DIR);
     server = startedServer.server;
-    const targetUrl = `http://127.0.0.1:${startedServer.port}/?bench=1`;
+    const targetUrl = process.env.FLOWSTATE_QA_HTML
+      ? pathToFileURL(path.resolve(GAME_DIR, process.env.FLOWSTATE_QA_HTML)).href
+      : `http://127.0.0.1:${startedServer.port}/?bench=1${trial ? '&m0b=1' : ''}`;
 
     const launched = await launchChrome(userDataDir);
     chromeProc = launched.proc;
@@ -722,6 +726,20 @@ async function main() {
       throw new Error(
         'Timed out waiting for <canvas> and window.__FLOWSTATE_DEBUG__.',
       );
+    }
+
+    if (trial) {
+      await checkTrial({
+        cdp, dir: path.join(ARTIFACTS_DIR, 'm0b'), width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT,
+        capture: async file => {
+          await waitForRafFrames(cdp, 2);
+          writePngFromBase64(file, await capturePngBase64(cdp));
+        },
+      });
+      const errors = [...consoleErrors, ...exceptions, ...logErrors];
+      if (errors.length) throw new Error(errors.join('\n'));
+      console.log('M0b PASS');
+      return;
     }
 
     if (process.argv.includes('--timing')) {

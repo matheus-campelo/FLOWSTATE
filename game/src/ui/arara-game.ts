@@ -13,6 +13,7 @@ import { FixedLoop } from '../core/fixed-loop';
 import { getTransitionQtePreset, QTE_PRESETS } from '../core/kinetic-qte';
 import { AraraRace, type Event } from '../modes/parkour/arara-race';
 import { LENGTH, clamp, courseAt } from '../modes/parkour/arara-course';
+import { LINE_END, M0bLine } from '../modes/parkour/m0b-line';
 import { SKATE_LENGTH } from '../modes/skate/skate-course';
 import { SkateRace, type SkateSignalEvent } from '../modes/skate/skate-race';
 import { SNOWBOARD_LENGTH } from '../modes/snowboard/snowboard-course';
@@ -136,13 +137,21 @@ function rankOrder(rank: string): number {
   }
 }
 
-export function playArara(root: HTMLElement) {
+export function playArara(root: HTMLElement, isolated = false) {
+  const trial = isolated ? new M0bLine() : undefined;
   root.className = 'arara';
   root.innerHTML = view;
   const get = <E extends Element = HTMLElement>(q: string) => root.querySelector<E>(q)!;
   const canvas = get<HTMLCanvasElement>('canvas');
   const hud = get('.hud');
-  const scene = new AraraScene(canvas);
+  if (trial) {
+    get('.choices').hidden = get('#help').hidden = true;
+    get('.cover .kicker').innerHTML = '<i></i> RIO DE JANEIRO';
+    get('.location').innerHTML = icon('flag') + ' ' + LINE_END + ' m';
+    get('#start').innerHTML = 'JOGAR ' + icon('race');
+    canvas.setAttribute('aria-label', 'Voo da Arara');
+  }
+  const scene = new AraraScene(canvas, trial);
   const sfx = new SfxSynth();
   const loop = new FixedLoop({ maxFrameDtSec: 0.12 });
   const input = new AraraInput();
@@ -181,7 +190,7 @@ export function playArara(root: HTMLElement) {
 
   let screen: Screen = 'title',
     from: Screen = 'title';
-  let duel = true,
+  let duel = !trial,
     frozen = false,
     disposed = false;
   let steppedEnabled = DEFAULT_CONTROL_CONFIG.steppedAnimation15Fps;
@@ -404,7 +413,7 @@ export function playArara(root: HTMLElement) {
     }
   };
 
-  const race = new AraraRace(42, duel, signal);
+  const race = new AraraRace(42, duel, signal, trial);
   race.player.steppedAnimEnabled = steppedEnabled;
   const bus = race.player.eventBus;
   const skateRace = new SkateRace(42, skateSignal, bus);
@@ -631,7 +640,16 @@ export function playArara(root: HTMLElement) {
       ? 'Chegue antes da rival no arco de 360 m. Depois, atravesse as 4 zonas (Parkour → Skate → Surf → Snowboard) para bater seu recorde!'
       : 'Corra sem rival pelas 4 zonas (Parkour → Skate → Surf → Snowboard) e encadeie manobras para bater seu recorde.';
 
-    if (paused || over) {
+    if (trial && (paused || over)) {
+      get('h2').textContent = paused ? 'PAUSA' : trial.finished ? 'CHEGADA' : 'FIM DE CORRIDA';
+      get('#restart').textContent = 'DE NOVO';
+      get('#quase').hidden = get('#death-tip').hidden = true;
+      get('#summary').textContent = seconds(trial.elapsed);
+      get('#numbers').innerHTML =
+        '<b>' + Math.min(LINE_END, Math.floor(a.distance)) + ' m</b>' +
+        '<b>' + a.flow + ' Flow</b><b>' + a.coins + ' ★</b>' +
+        (trial.grindMeters ? '<b>Grind ' + Math.floor(trial.grindMeters) + ' m</b>' : '');
+    } else if (paused || over) {
       const prevRecord = record;
       const totalDist = accumulatedDistance + a.distance;
       const distInt = Math.floor(totalDist);
@@ -990,12 +1008,13 @@ export function playArara(root: HTMLElement) {
       overdriveActive,
     );
 
-    if (oldModality !== modality) {
-      oldModality = modality;
-      hud.dataset.zone = modality;
-      zonePill.dataset.zone = modality;
+    const sport = trial?.onBoard ? 'skate' : modality;
+    if (oldModality !== sport) {
+      oldModality = sport;
+      hud.dataset.zone = sport;
+      zonePill.dataset.zone = sport;
       zonePill.textContent =
-        modality === 'skate'
+        sport === 'skate'
           ? 'SKATE'
           : modality === 'surf'
             ? 'SURF'
@@ -1012,7 +1031,10 @@ export function playArara(root: HTMLElement) {
       kmh = Math.round(ap.speed * 3.6);
     if (m !== oldMeter) {
       oldMeter = m;
-      if (modality === 'skate') {
+      if (trial) {
+        meters.textContent = Math.min(m, LINE_END) + ' m / ' + LINE_END;
+        fill.style.transform = 'scaleX(' + Math.min(1, m / LINE_END) + ')';
+      } else if (modality === 'skate') {
         meters.textContent = m + ' m';
         fill.style.transform =
           'scaleX(' + (skateRace.player.local % SKATE_LENGTH) / SKATE_LENGTH + ')';
@@ -1038,7 +1060,7 @@ export function playArara(root: HTMLElement) {
     const delta = compete ? Math.round(gap * 10) : Infinity;
     if (oldLead !== delta) {
       oldLead = delta;
-      place.textContent = compete ? (delta < 0 ? '2' : '1') : '∞';
+      place.textContent = trial ? '⚡' : compete ? (delta < 0 ? '2' : '1') : '∞';
       outof.hidden = !compete;
       lead.textContent = compete
         ? (delta > 0 ? '+' : '') + (delta / 10).toFixed(1).replace('.', ',') + ' m'
@@ -1098,7 +1120,7 @@ export function playArara(root: HTMLElement) {
       qteArc.style.strokeDashoffset = (QTE_ARC_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
     }
 
-    const h = activeQte.active
+    const h = activeQte.active || trial
       ? ''
       : guidance(race, skateRace, surfRace, snowboardRace, modality);
     if (oldHint !== h) {
@@ -1140,7 +1162,24 @@ export function playArara(root: HTMLElement) {
         snowboardRace.step();
       } else {
         const onWall = race.player.motion === 'wall';
+        const onRail = race.player.motion === 'grind';
+        const boarded = trial?.onBoard;
         race.step();
+        if (trial && !boarded && trial.onBoard) {
+          music.setActiveModality('skate', true);
+          sfx.play('trick');
+          message('SKATE!', 0.46, 'is-qte');
+        }
+        if (trial && onRail !== (race.player.motion === 'grind')) {
+          if (onRail) sfx.stopLoop('grind_loop');
+          else sfx.play('grind_loop');
+        }
+        if (trial?.finished) {
+          sfx.stopAll();
+          sfx.play('district_portal');
+          show('gameover');
+          break;
+        }
         if (onWall && race.player.motion !== 'wall') sfx.stopLoop('wall_run_loop');
       }
 
@@ -1159,7 +1198,7 @@ export function playArara(root: HTMLElement) {
         break;
       }
 
-      if (!resolvedTransitionThisTick) {
+      if (!trial && !resolvedTransitionThisTick) {
         zoneDirector.update(
           FIXED_TIMESTEP_SEC,
           ap.speed * FIXED_TIMESTEP_SEC,
@@ -1255,6 +1294,7 @@ export function playArara(root: HTMLElement) {
       return triggered;
     },
     triggerZoneTransition: (target = 'skate') => {
+      if (trial) return false;
       const targetModality: ModalityId | null =
         target === 'parkour' || target === 'DROP!'
           ? 'parkour'
@@ -1343,7 +1383,15 @@ export function playArara(root: HTMLElement) {
         styleRank: snap.styleRank,
         comboCount: snap.comboCount,
         comboMultiplier: snap.comboMultiplier,
-        modality: zoneDirector.currentModality,
+        modality: trial?.onBoard ? 'skate' : zoneDirector.currentModality,
+        trial: trial ? {
+          route: trial.route, elapsed: trial.elapsed, landing: trial.landing,
+          entrySpeed: trial.entrySpeed, entryPending: trial.entryPending,
+          entryBank: trial.entryBank, entryLinks: trial.entryLinks, launchS: trial.launchS,
+          landingS: trial.landingS, landingX: trial.landingX, landingSpeed: trial.landingSpeed,
+          charged: trial.charged, ollieS: trial.ollieS, grindS: trial.grindS,
+          grindMeters: trial.grindMeters, finished: trial.finished, firstError: trial.firstError,
+        } : undefined,
         zonePhase: zoneDirector.phase,
         activeTransitionId: zoneDirector.activeTransitionId ?? snap.activeTransitionId,
         invulnRemainingSec: snap.invulnRemainingSec,

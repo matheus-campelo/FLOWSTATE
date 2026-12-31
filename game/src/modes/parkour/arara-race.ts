@@ -22,6 +22,8 @@ import {
   ABYSS_RIGHT,
   COURSE_BITSET_CAPACITY,
   EDGE,
+  LAUNCH_MAX,
+  LAUNCH_MIN,
   LENGTH,
   WALL_ENTRY_MAX_S,
   WALL_ENTRY_MIN_S,
@@ -36,6 +38,7 @@ import {
   type PropKind,
 } from './arara-course';
 import { PARKOUR_PROFILE as profile } from './parkour-profile';
+import type { M0bLine } from './m0b-line';
 
 export type Motion = 'run' | 'jump' | 'slide' | 'wall' | 'vault' | 'grind' | 'zip' | 'fall';
 export type Action = 'jump' | 'slide' | '';
@@ -257,6 +260,7 @@ export class Athlete {
     readonly signal: Signal,
     readonly controls = new Steering(),
     eventBus: IEventBus = new EventBus(),
+    readonly trial?: M0bLine,
   ) {
     this.eventBus = eventBus;
     this.combo = new ComboChain(eventBus);
@@ -402,7 +406,7 @@ export class Athlete {
     this.eventBus.emit('player:stumble', this.evStumble);
     this.signal('stumble');
 
-    if (doubleStumble) {
+    if (doubleStumble && !this.trial) {
       this.dieCause('double_stumble', obstacleKind, 'Duas raspagens seguidas');
       return true;
     }
@@ -555,12 +559,14 @@ export class Athlete {
     }
 
     if (this.motion === 'grind' || this.motion === 'zip') {
-      this.railLeft -= simDt;
+      if (this.trial) this.railLeft = (this.trial.railEnd - this.distance) / Math.max(1, this.speed);
+      else this.railLeft -= simDt;
       this.x += (this.railX - this.x) * 0.35;
       this.y = this.railY;
       this.vy = 0;
       if (this.buffered === 'jump') {
-        const name = this.activeRailKind === 'zip' ? 'Salto Tirolesa' : 'Saída de Corrimão';
+        const name = this.trial ? 'Saída do grind'
+          : this.activeRailKind === 'zip' ? 'Salto Tirolesa' : 'Saída de Corrimão';
         this.jump(profile.jumpVelocityMps * 1.05, 0, name, 60);
         this.applyBoost(2.0, 1.5, name);
         return;
@@ -627,9 +633,14 @@ export class Athlete {
     // Pulo manual com coyote time + detecção de salto manual no topo de rampa!
     if (this.buffered === 'jump' && (this.grounded || this.air < profile.coyoteTimeSec)) {
       const s = this.local;
-      if (this.x > 0.02 && s >= 174.5 && s <= 179.8) {
+      if (this.trial?.onBoard) {
+        this.jump(this.trial.ollie(this), 0, 'Ollie', 45);
+        return;
+      }
+      if (this.x > 0.02 && s >= LAUNCH_MIN && s <= LAUNCH_MAX) {
+        const speedGain = this.trial?.launch(this) ?? 2.5;
         this.jump(13.6, 2, 'Salto Alto', 90);
-        this.applyBoost(2.5, 1.8, 'Salto alto');
+        this.applyBoost(speedGain, 1.8, 'Salto alto');
         return;
       }
       if (this.x >= 1.02 && s >= 276.5 && s <= 281.8) {
@@ -652,7 +663,7 @@ export class Athlete {
         this.eventBus.emit('player:slide', this.evSlide);
         this.signal('slide');
       } else if (this.motion === 'jump') {
-        this.rollOnLanding = this.vy <= 0 && this.y - this.floor <= 1.45;
+        this.rollOnLanding = !this.trial?.onBoard && this.vy <= 0 && this.y - this.floor <= 1.45;
         this.vy = -14;
         this.evSlide.isFastFall = true;
         this.eventBus.emit('player:slide', this.evSlide);
@@ -871,9 +882,14 @@ export class Athlete {
         const halfD = h.depth * 0.5;
         if (dz < -halfD || dz > halfD) continue;
         if (this.x < h.left - 0.48 || this.x > h.right + 0.48) continue;
-        const targetY = h.y + (h.kind === 'zip_cable' ? 0.65 : 0.72);
+        if (this.trial && !this.trial.canGrind(this)) continue;
+        const targetY = this.trial?.railHeight ?? h.y + (h.kind === 'zip_cable' ? 0.65 : 0.72);
         const clearance = this.y - h.y;
-        if (clearance >= -0.25 && clearance <= 1.75 && this.vy <= 4) {
+        if (this.trial || (clearance >= -0.25 && clearance <= 1.75 && this.vy <= 4)) {
+          if (this.trial) {
+            this.trial.lockRail(this);
+            this.y = targetY;
+          }
           setBit(this.crossedBits, i);
           this.activeRailKind = h.kind === 'zip_cable' ? 'zip' : 'grind';
           this.motion = this.activeRailKind;
@@ -881,7 +897,7 @@ export class Athlete {
           this.railY = targetY;
           this.railX = (h.left + h.right) * 0.5;
           this.vy = 0;
-          const label = this.activeRailKind === 'zip' ? 'Tirolesa' : 'Corrimão';
+          const label = this.trial ? 'Grind' : this.activeRailKind === 'zip' ? 'Tirolesa' : 'Corrimão';
           this.reward(2.0, 1.5, label, 65);
           this.signal('slide');
         }
@@ -1111,17 +1127,6 @@ export class Athlete {
     this.steer(course, simDt);
     if (this.qte.active) this.qte.update(DT);
 
-    // Deflexão lateral suave contra degrau de piso mais alto (em vez de travar vx = 0).
-    if (
-      this.x !== previousX &&
-      this.motion !== 'wall' &&
-      course.floor(this.x, before, this.y + 0.19) === -Infinity &&
-      course.floor(this.x, before, Infinity) > this.y + 0.19
-    ) {
-      this.x = previousX;
-      this.vx *= 0.25;
-    }
-
     const pace = this.curve.update(
       this.time,
       profile.baseSpeedMps,
@@ -1158,14 +1163,30 @@ export class Athlete {
     }
 
     this.time += DT;
-    this.checkSetpieceQtes(this.local);
+    if (!this.trial?.onBoard) this.checkSetpieceQtes(this.local);
+    // Consultar o mesmo corte da rampa em que a gravidade vai pousar.
+    // A testa de uma rampa avança até alguns centímetros por passo.
+    if (
+      this.x !== previousX &&
+      this.motion !== 'wall' &&
+      course.floor(this.x, this.local, this.y + 0.19) === -Infinity &&
+      course.floor(this.x, this.local, Infinity) > this.y + 0.19
+    ) {
+      this.x = previousX;
+      this.vx *= 0.25;
+    }
+
+    this.trial?.beforeContact(this);
     this.vertical(course, before, this.local, simDt);
     if (!this.cause) {
       this.checkCollectibles(course, this.local);
       this.collisions(course, this.local);
     }
     // Pousar na superfície de um elo ainda faz parte da mesma linha.
-    if (this.bankOnGround && this.grounded && !this.cause) this.cashInCombo();
+    const settle = this.trial?.settle(this) ?? 0;
+    if ((settle === 1 || (!settle && this.bankOnGround)) && this.grounded && !this.cause) {
+      this.cashInCombo();
+    }
     this.bankOnGround = false;
     this.syncSnapshot();
   }
@@ -1219,10 +1240,11 @@ export class AraraRace {
     seed = 42,
     duel = true,
     readonly signal: Signal = silent,
+    readonly trial?: M0bLine,
   ) {
     this._seed = seed;
-    this._duel = duel;
-    this.player = new Athlete(signal);
+    this._duel = duel && !trial;
+    this.player = new Athlete(signal, undefined, undefined, trial);
     this.rival.x = -1.98;
   }
 
@@ -1237,7 +1259,8 @@ export class AraraRace {
   /** Reinicia a corrida inteira in-place (zero realocação para retry instantâneo < 1 s). */
   reset(seed = this._seed, duel = this._duel): void {
     this._seed = seed;
-    this._duel = duel;
+    this._duel = duel && !this.trial;
+    this.trial?.reset();
     this.trainAt = -1;
     this.result = '';
     this.margin = 0;
@@ -1301,8 +1324,9 @@ export class AraraRace {
   step() {
     const a = this.player;
     const b = this.rival;
-    if (a.cause) return;
-    a.step(courseAt(this._seed, a.lap));
+    if (a.cause || this.trial?.finished) return;
+    if (this.trial) this.trial.ticks++;
+    a.step(this.trial?.course ?? courseAt(this._seed, a.lap), this.trial ? 14 : undefined);
     if (this._duel) {
       if (this.tick < tape.xs.length && b.distance < LENGTH + 18) {
         b.controls.target = tape.xs[this.tick] ?? 2.8;

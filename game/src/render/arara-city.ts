@@ -152,10 +152,21 @@ export function sugarloafParallax(b: Batch, s: number) {
 
 // Bairros em três planos: fachadas assimétricas vibrantes, lajes equipadas,
 // estêncis de arte urbana e encostas 3D em camadas com paralaxe real.
-export function street(b: Batch, start: number, variant = 0) {
+export function street(b: Batch, start: number, variant = 0, trial = false) {
   const rng = random(start + 77 + variant * 131);
   const sectorIdx = Math.floor(start / 30);
 
+  // As peças de tecido instanciadas oscilam em torno desta amarra.
+  for (let i = 0; i < 24; i++) {
+    const z = 10 + i * 14.5;
+    if (z < start || z >= start + 30 || !hasBanner(i, trial)) continue;
+    const x = (i % 2 ? 1 : -1) * 5.93;
+    const y = 2.8 + (i % 3) * 1.4;
+    const post = x + Math.sign(x) * 0.035;
+    b.pole([post, -1.9, z + 0.55], [post, y + 0.12, z + 0.55], 0.048, ink, 0.035, 5);
+    b.pole([x, y, z + 0.56], [x, y, z - 0.45], 0.037, ink, 0.028, 5);
+    b.box(post, y - 0.98, z + 0.55, 0.116, 0.21, 0.116, sun);
+  }
   // Encostas 3D ao fundo nos setores abertos para a baía e colinas (fora do passe de sombra).
   b.layer('facade');
   for (const k of [-1, 1]) {
@@ -174,7 +185,7 @@ export function street(b: Batch, start: number, variant = 0) {
       9,
     );
   }
-  if (sectorIdx === 4 || sectorIdx === 7) {
+  if (sectorIdx === 4 || (sectorIdx === 7 && !trial)) {
     sugarloafParallax(b, start + 10);
   }
 
@@ -212,7 +223,8 @@ export function street(b: Batch, start: number, variant = 0) {
       const z = start + i * 7.5 + 3.75;
       const market = k < 0 && z > 55 && z < 94;
       const lookout = (k > 0 && z > 44 && z < 109) || (k < 0 && z > 39 && z < 52);
-      const scenic = lookout || (n % 6 < 2 && !market && z > 26);
+      const boardwalk = trial && z >= 166 && z < 260;
+      const scenic = boardwalk || lookout || (n % 6 < 2 && !market && z > 26);
       const width = scenic ? 5.8 : 5.4 + ((n + variant) % 3) * 0.75 + rng() * 0.6;
       const depth = 6.2 + ((n * 3 + variant) % 3) * 0.55;
       const edge = scenic ? 9.3 : 6.25 + ((n + variant) % 4) * 0.42 + rng() * 0.5;
@@ -559,7 +571,13 @@ export function createCableCar(material: T.Material): CableCarHandle {
   b.box(0, 0, 0, 2.3, 1.35, 1.4, red);
   b.box(0, 0.74, 0, 2.15, 0.18, 1.28, chalk);
   b.box(0, 0.14, 0, 2.34, 0.52, 1.44, 0x223958);
-  b.pole([0, 0.82, 0], [0, 1.85, 0], 0.06, ink);
+  b.pole([0, 0.82, 0], [0, 1.85, 0], 0.072, ink);
+  b.box(0, 1.85, 0, 0.61, 0.15, 0.31, ink);
+  for (const q of [-1, 1]) {
+    b.box(q * 0.46, 0.14, 0, 0.095, 0.53, 1.48, chalk);
+    b.pole([-88, 1.85 + 88 * 6 / 26, q * 0.25],
+      [88, 1.85 - 88 * 6 / 26, q * 0.25], 0.046, ink, 0.046, 4);
+  }
   const mesh = b.mesh(material);
   mesh.castShadow = false;
 
@@ -571,12 +589,16 @@ export function createCableCar(material: T.Material): CableCarHandle {
       const y = 18 - cycle * 6 - (playerS + 75) * SLOPE;
       const z = -(playerS + 78);
       mesh.position.set(x, y, z);
-      mesh.rotation.z = Math.sin(timeSec * 1.4) * 0.04;
     },
     dispose() {
       mesh.geometry.dispose();
     },
   };
+}
+
+function hasBanner(i: number, trial: boolean) {
+  const s = 10 + i * 14.5;
+  return !(i % 2 && s >= 50 && s <= 111) && !(trial && s > 165 && s < 285);
 }
 
 export interface AnimatedClotheslineHandle {
@@ -589,9 +611,15 @@ export interface AnimatedClotheslineHandle {
 export function createAnimatedClotheslines(
   material: T.Material,
   count = 24,
+  trial = false,
 ): AnimatedClotheslineHandle {
   const b = new Batch(false);
-  b.box(0, -0.34, 0, 0.05, 0.68, 0.58, chalk);
+  b.box(0, -0.385, 0, 0.024, 0.77, 0.66, chalk);
+  for (const k of [-1, 1]) {
+    b.quad([k * 0.016, -0.28, -0.33], [k * 0.016, -0.13, 0.33],
+      [k * 0.016, -0.22, 0.33], [k * 0.016, -0.4, -0.33], 0x273655);
+    b.box(k * 0.019, -0.642, 0, 0.014, 0.065, 0.66, ink);
+  }
   const proto = b.mesh(material);
   const geo = proto.geometry;
 
@@ -620,17 +648,21 @@ export function createAnimatedClotheslines(
     mesh,
     update(timeSec: number, playerS: number) {
       const lapBase = Math.floor(playerS / 360) * 360;
+      let visible = 0;
       for (let i = 0; i < count; i++) {
+        if (!hasBanner(i, trial)) continue;
         let s = lapBase + spanS[i]!;
         if (s < playerS - 12) s += 360;
-        const x = center(s) + side[i]! * 5.45;
+        if (s > playerS + 72) continue;
+        const x = center(s) + side[i]! * 5.93;
         const y = heightY[i]! - s * SLOPE;
         scratch.position.set(x, y, -s);
         scratch.rotation.set(0, 0, Math.sin(timeSec * 4.2 + i * 0.9) * 0.24);
         scratch.scale.set(1, 0.85 + (i % 3) * 0.18, 1);
         scratch.updateMatrix();
-        mesh.setMatrixAt(i, scratch.matrix);
+        mesh.setMatrixAt(visible++, scratch.matrix);
       }
+      mesh.count = visible;
       mesh.instanceMatrix.needsUpdate = true;
     },
     dispose() {
