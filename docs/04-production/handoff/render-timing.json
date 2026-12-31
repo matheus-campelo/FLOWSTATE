@@ -1,0 +1,87 @@
+{
+  "timestamp": "2026-12-31T01:05:26.882Z",
+  "backend": "browser default",
+  "viewport": {
+    "width": 390,
+    "height": 844,
+    "dpr": 1
+  },
+  "tiers": [
+    {
+      "tier": "high",
+      "frames": 30,
+      "fps": 69.75122064636133,
+      "frameMsP95": 27.800000000000182,
+      "withinFrameBudget": false,
+      "distance": 9.099999999999998,
+      "drawCalls": 114,
+      "triangles": 75320,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 1024,
+        "bloom": true,
+        "antialias": "MSAA 4x",
+        "pixelRatio": 1,
+        "textures": 15
+      }
+    },
+    {
+      "tier": "medium",
+      "frames": 30,
+      "fps": 123.55848434925879,
+      "frameMsP95": 13.900000000000091,
+      "withinFrameBudget": true,
+      "distance": 9.099999999999998,
+      "drawCalls": 112,
+      "triangles": 75318,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 768,
+        "bloom": false,
+        "antialias": "hardware",
+        "pixelRatio": 0.88,
+        "textures": 13
+      }
+    },
+    {
+      "tier": "low",
+      "frames": 30,
+      "fps": 144.09221902017305,
+      "frameMsP95": 7.199999999999818,
+      "withinFrameBudget": true,
+      "distance": 9.099999999999998,
+      "drawCalls": 103,
+      "triangles": 62864,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 512,
+        "bloom": false,
+        "antialias": "hardware",
+        "pixelRatio": 0.8,
+        "textures": 13
+      }
+    },
+    {
+      "tier": "minimal",
+      "frames": 30,
+      "fps": 144.23076923076923,
+      "frameMsP95": 7.199999999999818,
+      "withinFrameBudget": true,
+      "distance": 9.099999999999998,
+      "drawCalls": 46,
+      "triangles": 43408,
+      "graphics": {
+        "hdr": true,
+        "environmentReady": true,
+        "shadowSize": 0,
+        "bloom": false,
+        "antialias": "hardware",
+        "pixelRatio": 0.75,
+        "textures": 11
+      }
+    }
+  ]
+}

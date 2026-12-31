@@ -30,12 +30,13 @@ void main() {
   gl_Position=vec4(position.xy,0.0,1.0);
 }`;
 
-// A filtragem bilinear reduz a imagem para meia resolução. Os mips da
-// luminância HDR substituem a pirâmide de passes de blur horizontal/vertical.
+// A filtragem bilinear reduz a imagem para um quarto de resolução com codificação
+// HDR compacta [0..8] em RGBA8. Os mips por hardware substituem a pirâmide de blur.
 class BloomOutput extends Pass {
   private readonly light = new T.WebGLRenderTarget(1, 1, {
-    type: T.HalfFloatType,
+    type: T.UnsignedByteType,
     depthBuffer: false,
+    stencilBuffer: false,
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
@@ -54,7 +55,7 @@ class BloomOutput extends Pass {
         vec3 c=texture2D(image,vUv).rgb;
         float lum=dot(c,vec3(.2126,.7152,.0722));
         float hot=smoothstep(luminanceThreshold,luminanceThreshold+.48,lum);
-        gl_FragColor=vec4(min(c,vec3(8.0))*hot,1.0);
+        gl_FragColor=vec4(min(c,vec3(8.0))*hot*0.125,1.0);
       }`,
   });
   private readonly grade = new T.ShaderMaterial({
@@ -67,9 +68,9 @@ class BloomOutput extends Pass {
       varying vec2 vUv;
       void main(){
         vec3 c=texture2D(image,vUv).rgb;
-        vec3 b=textureLod(glow,vUv,1.3).rgb*.45
-              +textureLod(glow,vUv,2.7).rgb*.35
-              +textureLod(glow,vUv,4.2).rgb*.2;
+        vec3 b=(textureLod(glow,vUv,0.35).rgb*.45
+               +textureLod(glow,vUv,1.7).rgb*.35
+               +textureLod(glow,vUv,3.1).rgb*.2)*8.0;
         vec2 edge=vUv-.5;
         gl_FragColor=vec4((c+.105*b)*(1.-.21*dot(edge,edge)),1.);
         #include <tonemapping_fragment>
@@ -84,7 +85,7 @@ class BloomOutput extends Pass {
     this.needsSwap = false;
   }
   setSize(w: number, h: number) {
-    this.light.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    this.light.setSize(Math.max(1, w >> 2), Math.max(1, h >> 2));
   }
   render(renderer: T.WebGLRenderer, write: T.WebGLRenderTarget, read: T.WebGLRenderTarget) {
     this.source.value = read.texture;
@@ -113,7 +114,8 @@ export class RacePipeline {
   private readonly up = new T.Vector3().crossVectors(this.direction, this.right);
   private environment: T.WebGLRenderTarget | null = null;
   private composer: EffectComposer | null = null;
-  private readonly samples: number;
+  private readonly maxSamples: number;
+  private activeSamples = 0;
   private readonly hdr: boolean;
   private disposed = false;
 
@@ -140,7 +142,7 @@ export class RacePipeline {
     shadow.camera.near = 1;
     shadow.camera.far = 68;
     shadow.camera.updateProjectionMatrix();
-    shadow.radius = 1.55;
+    shadow.radius = 1.35;
     shadow.bias = -0.00024;
     shadow.normalBias = 0.025;
     this.sun.castShadow = true;
@@ -152,7 +154,7 @@ export class RacePipeline {
     const supported = this.hdr
       ? (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)
       : null;
-    this.samples = supported?.includes(4) ? 4 : supported?.includes(2) ? 2 : 0;
+    this.maxSamples = supported?.includes(4) ? 4 : supported?.includes(2) ? 2 : 0;
     if (this.hdr) {
       new RGBELoader(manager).load(
         './arara/env_rio.hdr',
@@ -196,16 +198,22 @@ export class RacePipeline {
       this.releaseComposer();
       return;
     }
+    const desiredSamples = tier === 'ultra' ? this.maxSamples : Math.min(this.maxSamples, 2);
+    if (this.composer && this.activeSamples !== desiredSamples) {
+      this.releaseComposer();
+    }
     if (!this.composer) {
+      this.activeSamples = desiredSamples;
       const target = new T.WebGLRenderTarget(1, 1, {
         type: T.HalfFloatType,
-        samples: this.samples,
+        samples: desiredSamples,
         resolveDepthBuffer: false,
+        resolveStencilBuffer: false,
       });
       this.composer = new EffectComposer(renderer, target);
       this.composer.setPixelRatio(1);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      if (!this.samples) this.composer.addPass(new SMAAPass());
+      if (!desiredSamples) this.composer.addPass(new SMAAPass());
       this.composer.addPass(new BloomOutput());
     }
     this.composer.setSize(renderer.domElement.width, renderer.domElement.height);
@@ -237,8 +245,8 @@ export class RacePipeline {
       shadowSize: this.sun.shadow.map?.width ?? 0,
       bloom: !!this.composer,
       antialias: this.composer
-        ? this.samples
-          ? 'MSAA ' + this.samples + 'x'
+        ? this.activeSamples
+          ? 'MSAA ' + this.activeSamples + 'x'
           : 'SMAA'
         : this.renderer.getContext().getContextAttributes()?.antialias
           ? 'hardware'
@@ -253,6 +261,7 @@ export class RacePipeline {
     for (const pass of this.composer.passes) pass.dispose();
     this.composer.dispose();
     this.composer = null;
+    this.activeSamples = 0;
   }
   dispose() {
     this.disposed = true;

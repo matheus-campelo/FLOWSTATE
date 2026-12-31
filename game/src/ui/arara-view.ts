@@ -35,10 +35,42 @@ export const view = `
     <button class="how" id="help"><span>?</span> Como jogar</button>
   </section>
   <div class="hud" hidden>
-    <div class="place"><strong id="place">1</strong><span id="outof">/2</span></div>
-    <div class="progress"><div><span id="meters"></span><span id="lead"></span></div><div class="bar"><i id="fill"></i><b id="opponent"></b></div></div>
-    <button class="circle" id="pause" aria-label="Pausar">${icon('pause')}</button>
-    <div id="flash" aria-live="polite"></div><div id="hint"></div>
+    <div class="hud-top">
+      <div class="place"><strong id="place">1</strong><span id="outof">/2</span></div>
+      <div class="progress"><div><span id="meters"></span><span id="lead"></span></div><div class="bar"><i id="fill"></i><b id="opponent"></b></div></div>
+      <button class="circle" id="pause" aria-label="Pausar">${icon('pause')}</button>
+    </div>
+    <div class="hud-combo">
+      <div class="rank-badge" id="rank-badge" data-rank="D">
+        <span class="beat-dot" id="beat-dot" aria-hidden="true"></span>
+        <strong id="rank-letter">D</strong>
+        <span id="rank-mult">×1</span>
+      </div>
+      <div class="zone-pill" id="zone-pill" data-zone="parkour">PARKOUR</div>
+      <div class="combo-pill" id="combo-pill" hidden>
+        <span id="combo-trick"></span>
+        <strong id="combo-pending">+0</strong>
+      </div>
+      <div class="score-pill">
+        <span id="flow-total">0 FLOW</span>
+        <b id="coins-total">0 ★</b>
+      </div>
+    </div>
+    <div id="flash" aria-live="polite"></div>
+    <button type="button" class="qte-prompt" id="qte-prompt" hidden>
+      <div class="qte-ring">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle class="qte-track" cx="32" cy="32" r="27"></circle>
+          <circle class="qte-arc" id="qte-arc" cx="32" cy="32" r="27"></circle>
+        </svg>
+        <span id="qte-glyph">↑</span>
+      </div>
+      <div class="qte-copy">
+        <strong id="qte-label">WALL-KICK!</strong>
+        <small id="qte-hint">DESLIZE PARA CIMA</small>
+      </div>
+    </button>
+    <div id="hint"></div>
     <div id="speed"></div>
   </div>
   <div class="shade" hidden>
@@ -48,20 +80,29 @@ export const view = `
       <h2></h2>
       <div class="panel" id="instructions">
         <p id="rules"></p>
-        <div><b>← →</b> Arraste para os lados</div>
-        <div><b>↑</b> Salte ou saia da parede</div>
-        <div><b>↓</b> Deslize ou desça no ar</div>
-        <p>Leve o atleta à rampa com setas à direita. Na parede, puxe para cima ao ver o bico da arara para ganhar velocidade.</p>
-        <small>Teclado · Setas ou WASD · Espaço salta · P pausa</small>
+        <div><b>← →</b> Arraste para os lados (carving contínuo)</div>
+        <div><b>↑</b> Salte, faça Speed Vault ou Wall-Kick</div>
+        <div><b>↓</b> Deslize ou desça rápido no ar</div>
+        <div><b>Skate</b> Segure p/ carregar Ollie · Flicks no ar = Kickflip/Heelflip/Shuvit · ↓ pouso = Manual · Toque = Revert</div>
+        <div><b>Surf</b> Carve na parede da onda · Toque = Cutback · ↑ na crista = Wave Aerial · Segure no tubo = Tube Ride</div>
+        <div><b>Snowboard</b> Edge carve · ↓ = Tuck · ↑ no ar = Backflip · ← → = 360° · Segure = Grab</div>
+        <div><b>QTE</b> Complete o gesto no arco para bônus Flow</div>
+        <p>Encadeie manobras para multiplicar o Flow e aterrisse limpo para fazer Cash-In! Na parede do mural, salte no bico da arara.</p>
+        <small>Teclado · Setas ou WASD · Espaço salta · Shift segura · F toque · P pausa</small>
       </div>
       <div class="panel" id="prefs">
-        <label>Qualidade<select id="quality"><option value="auto">Automática</option><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select></label>
+        <label>Qualidade<select id="quality"><option value="auto">Automática</option><option value="ultra">Ultra</option><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option><option value="minimal">Mínima</option></select></label>
+        <label>Animação 15 fps (Hi-Fi)<input type="checkbox" id="stepped" checked></label>
         <label>Som<input type="checkbox" id="audio" checked></label>
         <label>Vibração<input type="checkbox" id="buzz" checked></label>
         <label>Reduzir movimento<input type="checkbox" id="reduced"></label>
-        <a href="?classic=1">Jogar versão de três faixas ↗</a>
       </div>
-      <div class="panel" id="results"><p id="summary"></p><div id="numbers"></div></div>
+      <div class="panel" id="results">
+        <div id="quase" class="quase" hidden></div>
+        <p id="summary"></p>
+        <p id="death-tip" class="death-tip" hidden></p>
+        <div id="numbers"></div>
+      </div>
       <button class="go" id="resume">CONTINUAR</button>
       <button class="go" id="restart">REVANCHE</button>
       <button id="options">Configurações</button>

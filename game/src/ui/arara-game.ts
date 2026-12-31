@@ -1,43 +1,152 @@
 import { AraraInput } from '../core/arara-input';
+import {
+  DEFAULT_CONTROL_CONFIG,
+  DEFAULT_MUSIC_BPM,
+  FIXED_TIMESTEP_SEC,
+  type DeathCauseCode,
+  type GestureType,
+  type ModalityId,
+  type PerformanceTier,
+  type TransitionOnomatopoeia,
+} from '../core/contracts';
 import { FixedLoop } from '../core/fixed-loop';
-import type { PerformanceTier } from '../core/contracts';
+import { getTransitionQtePreset, QTE_PRESETS } from '../core/kinetic-qte';
 import { AraraRace, type Event } from '../modes/parkour/arara-race';
 import { LENGTH, clamp, courseAt } from '../modes/parkour/arara-course';
-import { AraraScene, type DebugPose } from '../render/arara-scene';
-import { SfxSynth } from '../audio';
+import { SKATE_LENGTH } from '../modes/skate/skate-course';
+import { SkateRace, type SkateSignalEvent } from '../modes/skate/skate-race';
+import { SNOWBOARD_LENGTH } from '../modes/snowboard/snowboard-course';
+import {
+  SnowboardRace,
+  type SnowboardSignalEvent,
+} from '../modes/snowboard/snowboard-race';
+import { SURF_LENGTH } from '../modes/surf/surf-course';
+import { SurfRace, type SurfSignalEvent } from '../modes/surf/surf-race';
+import { ZoneDirector } from '../track/zone-director';
+import { AraraScene, type AraraSceneInfo, type DebugPose } from '../render/arara-scene';
+import { AdaptiveMusicMixer, SfxSynth } from '../audio';
 import { initMobilePlatform, type PlatformBridge } from '../platform';
+import {
+  formatDeathSummary,
+  formatQteGesturePrompt,
+  formatQuaseRecordMessage,
+  type QualitySelection,
+} from './hud-state';
 import { view, icon } from './arara-view';
 import './arara.css';
 
 type Screen = 'title' | 'playing' | 'paused' | 'gameover' | 'settings' | 'help';
+type StampKind = '' | 'is-cashin' | 'is-bail' | 'is-qte' | 'is-beat' | 'is-overdrive';
 
-function guidance(race: AraraRace) {
+const QTE_ARC_CIRCUMFERENCE = 2 * Math.PI * 27;
+
+export interface FlowstateDebugApi {
+  startRun: (seed?: number) => void;
+  freeze: (v: boolean) => void;
+  stepSimulation: (n?: number) => void;
+  getState: () => Screen;
+  getMetrics: () => ReturnType<AraraScene['getMetrics']>;
+  getGraphicsInfo: () => ReturnType<AraraScene['getGraphicsInfo']>;
+  getSceneInfo: () => AraraSceneInfo;
+  getColdStartMs: () => number;
+  setQuality: (selection: QualitySelection) => void;
+  setQualityTier: (tier: PerformanceTier) => void;
+  setSteppedAnimation: (enabled: boolean) => void;
+  setCameraDebugPose: (pose: DebugPose | null) => void;
+  triggerGesture: (gesture: GestureType | string) => void;
+  triggerQte: (qteId?: keyof typeof QTE_PRESETS | string) => boolean;
+  triggerZoneTransition: (target?: ModalityId | TransitionOnomatopoeia | string) => boolean;
+  forceState: (state: Screen, options?: { reason?: DeathCauseCode }) => void;
+  getSnapshot: () => Record<string, unknown>;
+}
+
+declare global {
+  interface Window {
+    __FLOWSTATE_DEBUG__?: FlowstateDebugApi;
+  }
+}
+
+function guidance(
+  race: AraraRace,
+  skateRace: SkateRace,
+  surfRace: SurfRace,
+  snowboardRace: SnowboardRace,
+  modality: ModalityId,
+) {
+  if (modality === 'skate') {
+    const sk = skateRace.player;
+    const s = sk.local;
+    if (sk.distance < 34) return 'Segure para carregar Ollie · Solte no salto';
+    if (sk.distance < 52) return 'Corrimão à frente → Grind!';
+    if (sk.distance < 74) return 'No ar: ← Kickflip · → Heelflip · ↓ Shuvit';
+    if (sk.distance < 92) return '↓ no pouso = Manual · Toque = Revert';
+    if ((s > 96 && s < 114) || (s > 274 && s < 290)) return 'Risco à direita → (mais Flow)';
+    return '';
+  }
+  if (modality === 'surf') {
+    const sf = surfRace.player;
+    const s = sf.local;
+    if (sf.motion === 'tube') return 'Segure no tubo! Solte ou ↑ antes de fechar';
+    if (sf.distance < 34) return '← → Carve na onda · Toque = Cutback';
+    if (s >= 40 && s <= 85) return '↑ na crista = Wave Aerial!';
+    if (s >= 120 && s <= 162) return 'Segure na parede direita → Tube Ride!';
+    if (s >= 198 && s <= 216) return 'Crista à direita → Atalho!';
+    return '';
+  }
+  if (modality === 'snowboard') {
+    const sb = snowboardRace.player;
+    const s = sb.local;
+    if (sb.distance < 36) return '← → Edge Carve · ↓ = Tuck Boost';
+    if (s >= 64 && s <= 82) return '↑ no kicker = Backflip · ← → = 360°';
+    if (s >= 134 && s <= 168) return 'Placa de gelo! Controle o carve';
+    if (s >= 186 && s <= 212) return 'Vão entre pinheiros → Atalho!';
+    return '';
+  }
   const a = race.player,
     s = a.local;
   if (a.distance < 31) return '←  Mova para os lados  →';
   if (a.distance < 58) return 'Rampa à direita  →';
-  if (a.motion === 'wall') return s >= 77 ? '↑  Salte agora!' : 'Prepare o salto';
+  if (a.motion === 'wall') return s >= 75 ? '↑  Salte no bico da arara!' : 'Prepare o salto';
   if (s > 62 && s < 78 && a.x < -1.1) return '↓  Deslize';
   const course = courseAt(race.seed, a.lap);
   if (course.variant & 2 && s > 98 && s < 114 && a.x * course.highSide > 0) return '↓  Deslize';
   if (s > 110 && s < 130 && a.x * course.highSide < -0.6) return '↑  Salte ou contorne';
   if (s > 152 && s < 172) return '↓  Deslize ou suba à direita';
   if ((s > 194 && s < 213) || (s > 305 && s < 324)) return 'Desvie do reservatório';
-  if (s > 256 && s < 280) return '↑  Salte na borda ou use a rampa';
+  if (s > 256 && s < 280) return '↑  Salte no topo da rampa';
   if (s > 288 && s < 297 && a.x < 1) return '↑  Salte de novo';
   if (a.distance > 391 && a.distance < 422) return 'Continue correndo!';
   return '';
 }
 
+function rankOrder(rank: string): number {
+  switch (rank) {
+    case 'C':
+      return 1;
+    case 'B':
+      return 2;
+    case 'A':
+      return 3;
+    case 'S':
+      return 4;
+    case 'S+':
+      return 5;
+    default:
+      return 0;
+  }
+}
+
 export function playArara(root: HTMLElement) {
   root.className = 'arara';
   root.innerHTML = view;
-  const get = <E extends HTMLElement = HTMLElement>(q: string) => root.querySelector<E>(q)!;
+  const get = <E extends Element = HTMLElement>(q: string) => root.querySelector<E>(q)!;
   const canvas = get<HTMLCanvasElement>('canvas');
+  const hud = get('.hud');
   const scene = new AraraScene(canvas);
   const sfx = new SfxSynth();
   const loop = new FixedLoop({ maxFrameDtSec: 0.12 });
   const input = new AraraInput();
+
   const place = get('#place'),
     outof = get('#outof'),
     lead = get('#lead'),
@@ -47,31 +156,79 @@ export function playArara(root: HTMLElement) {
     flash = get('#flash'),
     fill = get('#fill'),
     speed = get('#speed');
+
+  const rankBadge = get('#rank-badge'),
+    rankLetter = get('#rank-letter'),
+    rankMult = get('#rank-mult'),
+    zonePill = get('#zone-pill'),
+    comboPill = get('#combo-pill'),
+    comboTrick = get('#combo-trick'),
+    comboPending = get('#combo-pending'),
+    flowTotal = get('#flow-total'),
+    coinsTotal = get('#coins-total');
+
+  const qtePrompt = get<HTMLButtonElement>('#qte-prompt'),
+    qteArc = get<SVGCircleElement>('#qte-arc'),
+    qteGlyph = get('#qte-glyph'),
+    qteLabel = get('#qte-label'),
+    qteHint = get('#qte-hint');
+
   const audio = get<HTMLInputElement>('#audio'),
-    buzz = get<HTMLInputElement>('#buzz');
-  const reduced = get<HTMLInputElement>('#reduced');
-  const quality = get<HTMLSelectElement>('#quality');
+    buzz = get<HTMLInputElement>('#buzz'),
+    reduced = get<HTMLInputElement>('#reduced'),
+    stepped = get<HTMLInputElement>('#stepped'),
+    quality = get<HTMLSelectElement>('#quality');
+
   let screen: Screen = 'title',
     from: Screen = 'title';
   let duel = true,
     frozen = false,
     disposed = false;
+  let steppedEnabled = DEFAULT_CONTROL_CONFIG.steppedAnimation15Fps;
   let platform: PlatformBridge | undefined;
-  let race = new AraraRace();
   let raf = 0,
     last = performance.now(),
-    until = 0;
+    until = 0,
+    accumulatedDistance = 0;
   let record = 0;
   try {
     record = Number(localStorage.getItem('arara.best')) || 0;
   } catch {
     /* armazenamento indisponível */
   }
+
+  function activePlayer() {
+    switch (zoneDirector.currentModality) {
+      case 'skate':
+        return skateRace.player;
+      case 'surf':
+        return surfRace.player;
+      case 'snowboard':
+        return snowboardRace.player;
+      default:
+        return race.player;
+    }
+  }
+  function activeControls() {
+    switch (zoneDirector.currentModality) {
+      case 'skate':
+        return skateRace.player.controls;
+      case 'surf':
+        return surfRace.player.controls;
+      case 'snowboard':
+        return snowboardRace.player.controls;
+      default:
+        return race.player.controls;
+    }
+  }
+
   const seconds = (n: number) => n.toFixed(2).replace('.', ',') + ' s';
-  const message = (msg: string, length = 1.1) => {
+  const message = (msg: string, length = 1.1, kind: StampKind = '') => {
     flash.textContent = msg;
-    until = race.player.time + length;
+    flash.className = kind;
+    until = activePlayer().time + length;
   };
+
   const signal = (event: Event) => {
     switch (event) {
       case 'wall':
@@ -79,7 +236,9 @@ export function playArara(root: HTMLElement) {
         sfx.play('wall_run_loop');
         break;
       case 'boost':
-        message(race.player.lastMove.toUpperCase() + ' +FLOW');
+        if (race.player.lastMove) {
+          message(race.player.lastMove.toUpperCase() + ' +FLOW', 0.9, 'is-beat');
+        }
         sfx.play('flow_orb');
         platform?.haptics.trigger('success');
         break;
@@ -91,7 +250,7 @@ export function playArara(root: HTMLElement) {
         sfx.play('train_pass');
         break;
       case 'overtake':
-        message('NA FRENTE!');
+        message('NA FRENTE!', 1.0, 'is-qte');
         sfx.play('crowd');
         break;
       case 'finish':
@@ -100,13 +259,14 @@ export function playArara(root: HTMLElement) {
             '  •  ' +
             (duel ? seconds(Math.abs(race.margin)) + ' de diferença' : seconds(race.player.finish)),
           2.5,
+          'is-cashin',
         );
         sfx.play('district_portal');
         platform?.haptics.trigger('success');
         break;
       case 'stumble':
-        message('TROPEÇO', 0.6);
         sfx.play('stumble');
+        platform?.haptics.trigger('warning');
         break;
       case 'death':
         sfx.stopAll();
@@ -117,17 +277,340 @@ export function playArara(root: HTMLElement) {
         sfx.play(event);
     }
   };
+
+  const skateSignal = (event: SkateSignalEvent) => {
+    switch (event) {
+      case 'jump':
+        sfx.play('jump');
+        break;
+      case 'land':
+        sfx.play('land');
+        platform?.haptics.trigger('light');
+        break;
+      case 'grind':
+        message('GRIND!', 0.9, 'is-beat');
+        sfx.play('grind_loop');
+        platform?.haptics.trigger('light');
+        break;
+      case 'manual':
+        message(
+          skateRace.player.manualKind === 'nose_manual' ? 'NOSE-MANUAL!' : 'MANUAL!',
+          0.9,
+          'is-beat',
+        );
+        sfx.play('trick');
+        break;
+      case 'revert':
+        message('REVERT!', 0.85, 'is-beat');
+        sfx.play('trick');
+        break;
+      case 'boost':
+        sfx.play('flow_orb');
+        platform?.haptics.trigger('success');
+        break;
+      case 'stumble':
+        sfx.play('stumble');
+        platform?.haptics.trigger('warning');
+        break;
+      case 'death':
+        sfx.stopAll();
+        sfx.play('death');
+        platform?.haptics.trigger('heavy');
+        break;
+      default:
+        break;
+    }
+  };
+
+  const surfSignal = (event: SurfSignalEvent) => {
+    switch (event) {
+      case 'jump':
+        sfx.play('jump');
+        break;
+      case 'land':
+        sfx.play('land');
+        platform?.haptics.trigger('light');
+        break;
+      case 'tube_start':
+        message('TUBE RIDE!', 1.0, 'is-beat');
+        sfx.play('flow_orb');
+        platform?.haptics.trigger('light');
+        break;
+      case 'tube_pump':
+        sfx.play('trick');
+        break;
+      case 'tube_exit':
+        message('TUBE EXIT!', 0.9, 'is-cashin');
+        sfx.play('rank_up');
+        platform?.haptics.trigger('success');
+        break;
+      case 'boost':
+        sfx.play('flow_orb');
+        platform?.haptics.trigger('success');
+        break;
+      case 'stumble':
+        sfx.play('stumble');
+        platform?.haptics.trigger('warning');
+        break;
+      case 'death':
+        sfx.stopAll();
+        sfx.play('death');
+        platform?.haptics.trigger('heavy');
+        break;
+      default:
+        break;
+    }
+  };
+
+  const snowboardSignal = (event: SnowboardSignalEvent) => {
+    switch (event) {
+      case 'jump':
+        sfx.play('jump');
+        break;
+      case 'land':
+        sfx.play('land');
+        platform?.haptics.trigger('light');
+        break;
+      case 'tuck':
+        message('TUCK!', 0.85, 'is-beat');
+        sfx.play('trick');
+        platform?.haptics.trigger('light');
+        break;
+      case 'grind':
+        message('GRIND!', 0.9, 'is-beat');
+        sfx.play('grind_loop');
+        platform?.haptics.trigger('light');
+        break;
+      case 'slalom':
+        message('EDGE CARVE!', 0.85, 'is-beat');
+        sfx.play('trick');
+        platform?.haptics.trigger('light');
+        break;
+      case 'boost':
+        sfx.play('flow_orb');
+        platform?.haptics.trigger('success');
+        break;
+      case 'stumble':
+        sfx.play('stumble');
+        platform?.haptics.trigger('warning');
+        break;
+      case 'death':
+        sfx.stopAll();
+        sfx.play('death');
+        platform?.haptics.trigger('heavy');
+        break;
+      default:
+        break;
+    }
+  };
+
+  const race = new AraraRace(42, duel, signal);
+  race.player.steppedAnimEnabled = steppedEnabled;
+  const bus = race.player.eventBus;
+  const skateRace = new SkateRace(42, skateSignal, bus);
+  skateRace.player.steppedAnimEnabled = steppedEnabled;
+  const surfRace = new SurfRace(42, surfSignal, bus);
+  surfRace.player.steppedAnimEnabled = steppedEnabled;
+  const snowboardRace = new SnowboardRace(42, snowboardSignal, bus);
+  snowboardRace.player.steppedAnimEnabled = steppedEnabled;
+  const zoneDirector = new ZoneDirector({
+    enabledModalities: ['parkour', 'skate', 'surf', 'snowboard'],
+    zoneDurationSec: 60,
+    prewarmLeadSec: 15,
+    eventBus: bus,
+    combo: race.player.combo,
+  });
+  const music = new AdaptiveMusicMixer({
+    bpm: DEFAULT_MUSIC_BPM,
+    initialModality: 'parkour',
+    muted: !audio.checked,
+  });
+  scene.setSteppedAnimation(steppedEnabled);
+
+  const unsubEvents = [
+    bus.on('combo:trick', (ev) => {
+      const upper = ev.trickName.toUpperCase();
+      let stampName = upper.endsWith('!') ? upper : upper + '!';
+      if (upper === 'POP SHUVIT') stampName = 'SHUVIT!';
+      else if (upper.startsWith('ATALHO')) stampName = 'ATALHO!';
+      else if (upper.startsWith('360°')) stampName = '360°!';
+
+      if (ev.onBeat) {
+        message(`ON BEAT +25%! ${stampName}`, 0.95, 'is-beat');
+        sfx.play('on_beat');
+      } else {
+        if (zoneDirector.currentModality !== 'parkour') {
+          message(stampName, 0.85, 'is-beat');
+        }
+        sfx.play('trick');
+      }
+      platform?.haptics.trigger('light');
+    }),
+    bus.on('combo:cash_in', (ev) => {
+      if (ev.bankedFlow > 0) {
+        message(`CASH-IN! +${ev.bankedFlow} FLOW`, 1.15, 'is-cashin');
+        sfx.play('rank_up');
+        platform?.haptics.trigger('success');
+      }
+    }),
+    bus.on('combo:bail', (ev) => {
+      message(
+        ev.lostPendingFlow > 0
+          ? `${zoneDirector.currentModality === 'parkour' ? 'TROPEÇO' : 'BAIL'}! -${ev.lostPendingFlow}`
+          : 'TROPEÇO!',
+        0.8,
+        'is-bail',
+      );
+      sfx.play('stumble');
+      platform?.haptics.trigger('warning');
+    }),
+    bus.on('qte:start', () => {
+      sfx.play('ui_tap');
+      platform?.haptics.trigger('selection');
+    }),
+    bus.on('qte:resolve', (ev) => {
+      if (ev.outcome === 'hit') {
+        const prefix =
+          ev.qteId === 'transition_crash'
+            ? 'CRASH!'
+            : ev.qteId === 'transition_splash'
+              ? 'SPLASH!'
+              : ev.qteId === 'transition_freeze'
+                ? 'FREEZE!'
+                : ev.qteId === 'transition_drop'
+                  ? 'DROP!'
+                  : 'SNAP!';
+        message(`${prefix} ${ev.trickName.toUpperCase()}`, 1.1, 'is-qte');
+        sfx.play('on_beat');
+        sfx.play('trick');
+        platform?.haptics.trigger('success');
+      }
+    }),
+    bus.on('transition:prepare', (ev) => {
+      scene.prewarmZone(ev.toModality, race.seed);
+    }),
+    bus.on('transition:complete', (ev) => {
+      const prevPlayer =
+        ev.fromModality === 'skate'
+          ? skateRace.player
+          : ev.fromModality === 'surf'
+            ? surfRace.player
+            : ev.fromModality === 'snowboard'
+              ? snowboardRace.player
+              : race.player;
+      accumulatedDistance += prevPlayer.distance;
+
+      if (ev.toModality === 'skate') {
+        zoneDirector.applyCarryOverToSkate(skateRace.player, prevPlayer.combo);
+        skateRace.player.coins = prevPlayer.coins;
+        skateRace.player.time = prevPlayer.time;
+        skateRace.player.steppedAnimEnabled = steppedEnabled;
+        skateRace.player.reducedMotion = reduced.checked;
+        if (ev.perfect) {
+          skateRace.player.hitStopLeft = zoneDirector.lastOutcome.hitStopSec;
+          message(`CRASH! +${zoneDirector.lastOutcome.bonusFlow} FLOW`, 1.25, 'is-qte');
+          sfx.play('district_portal');
+          sfx.play('on_beat');
+        } else {
+          message('SKATE! ORLA URBANA', 1.0, 'is-cashin');
+          sfx.play('district_portal');
+        }
+        scene.triggerCrashBillboard();
+        music.setActiveModality('skate', true);
+        zoneDirector.attachComboChain(skateRace.player.combo);
+      } else if (ev.toModality === 'surf') {
+        zoneDirector.applyCarryOverToSurf(surfRace.player, prevPlayer.combo);
+        surfRace.player.coins = prevPlayer.coins;
+        surfRace.player.time = prevPlayer.time;
+        surfRace.player.steppedAnimEnabled = steppedEnabled;
+        surfRace.player.reducedMotion = reduced.checked;
+        if (ev.perfect) {
+          surfRace.player.hitStopLeft = zoneDirector.lastOutcome.hitStopSec;
+          message(`SPLASH! +${zoneDirector.lastOutcome.bonusFlow} FLOW`, 1.25, 'is-qte');
+          sfx.play('district_portal');
+          sfx.play('on_beat');
+        } else {
+          message('SURF! ARREBENTAÇÃO', 1.0, 'is-cashin');
+          sfx.play('district_portal');
+        }
+        scene.triggerSplash();
+        music.setActiveModality('surf', true);
+        zoneDirector.attachComboChain(surfRace.player.combo);
+      } else if (ev.toModality === 'snowboard') {
+        zoneDirector.applyCarryOverToSnowboard(snowboardRace.player, prevPlayer.combo);
+        snowboardRace.player.coins = prevPlayer.coins;
+        snowboardRace.player.time = prevPlayer.time;
+        snowboardRace.player.steppedAnimEnabled = steppedEnabled;
+        snowboardRace.player.reducedMotion = reduced.checked;
+        if (ev.perfect) {
+          snowboardRace.player.hitStopLeft = zoneDirector.lastOutcome.hitStopSec;
+          message(`FREEZE! +${zoneDirector.lastOutcome.bonusFlow} FLOW`, 1.25, 'is-qte');
+          sfx.play('district_portal');
+          sfx.play('on_beat');
+        } else {
+          message('SNOWBOARD! MONTANHA', 1.0, 'is-cashin');
+          sfx.play('district_portal');
+        }
+        scene.triggerFreeze();
+        music.setActiveModality('snowboard', true);
+        zoneDirector.attachComboChain(snowboardRace.player.combo);
+      } else if (ev.toModality === 'parkour') {
+        zoneDirector.applyCarryOverToParkour(race.player, prevPlayer.combo);
+        race.player.coins = prevPlayer.coins;
+        race.player.time = prevPlayer.time;
+        race.player.steppedAnimEnabled = steppedEnabled;
+        race.player.reducedMotion = reduced.checked;
+        race.player.overdriveLeft = Math.max(race.player.overdriveLeft, ev.invulnSec);
+        if (ev.perfect) {
+          race.player.hitStopLeft = zoneDirector.lastOutcome.hitStopSec;
+          message(`DROP! +${zoneDirector.lastOutcome.bonusFlow} FLOW`, 1.25, 'is-qte');
+          sfx.play('district_portal');
+          sfx.play('on_beat');
+        } else {
+          message('DROP! PARKOUR TELHADOS', 1.1, 'is-qte');
+          sfx.play('district_portal');
+        }
+        scene.resetCrashBillboard();
+        scene.triggerDrop();
+        music.setActiveModality('parkour', true);
+        zoneDirector.attachComboChain(race.player.combo);
+      }
+      oldModality = '';
+      oldLastMove = '';
+    }),
+    bus.on('overdrive:start', () => {
+      message('OVERDRIVE!', 1.4, 'is-overdrive');
+      sfx.play('district_portal');
+      platform?.haptics.trigger('heavy');
+    }),
+    bus.on('player:near_miss', (ev) => {
+      message(`RASPÃO +${ev.bonusPoints}`, 0.75, 'is-beat');
+      sfx.play('near_miss');
+    }),
+    bus.on('collectible:pickup', (ev) => {
+      sfx.play(ev.kind === 'flow_orb' ? 'flow_orb' : 'coin');
+    }),
+    bus.on('style:rank_change', (ev) => {
+      if (rankOrder(ev.newRank) > rankOrder(ev.previousRank)) {
+        sfx.play('rank_up');
+      }
+    }),
+  ];
+
   function show(next: Screen) {
-    const a = race.player;
+    const a = activePlayer();
     if (next === 'settings' || next === 'help') from = screen;
     screen = next;
-    input.cancel(a.controls, a.x);
-    a.clearInput();
+    input.cancel(activeControls(), a.x);
+    race.player.clearInput();
+    skateRace.player.controls.reset(skateRace.player.x);
+    surfRace.player.controls.reset(surfRace.player.x);
+    snowboardRace.player.controls.reset(snowboardRace.player.x);
     const playing = next === 'playing',
       paused = next === 'paused',
       over = next === 'gameover';
     get('.cover').hidden = next !== 'title';
-    get('.hud').hidden = !playing;
+    hud.hidden = !playing;
     get('.shade').hidden = playing || next === 'title';
     get('#prefs').hidden = next !== 'settings';
     get('#instructions').hidden = next !== 'help';
@@ -145,51 +628,122 @@ export function playArara(root: HTMLElement) {
           : 'COMO JOGAR';
     get('#restart').textContent = race.duel ? 'REVANCHE' : 'CORRER DE NOVO';
     get('#rules').textContent = duel
-      ? 'Chegue antes da rival no arco de 360 m. Depois, continue correndo para bater seu recorde.'
-      : 'Corra sem rival. Cruze o arco e siga pelos telhados para bater seu recorde.';
+      ? 'Chegue antes da rival no arco de 360 m. Depois, atravesse as 4 zonas (Parkour → Skate → Surf → Snowboard) para bater seu recorde!'
+      : 'Corra sem rival pelas 4 zonas (Parkour → Skate → Surf → Snowboard) e encadeie manobras para bater seu recorde.';
+
     if (paused || over) {
-      record = Math.max(record, Math.floor(a.distance));
+      const prevRecord = record;
+      const totalDist = accumulatedDistance + a.distance;
+      const distInt = Math.floor(totalDist);
+      const quaseMsg = formatQuaseRecordMessage(distInt, prevRecord);
+      record = Math.max(record, distInt);
       try {
         localStorage.setItem('arara.best', String(record));
       } catch {
         /* somente na sessão */
       }
-      const result = race.result
+
+      const quaseEl = get('#quase');
+      quaseEl.hidden = !quaseMsg;
+      quaseEl.textContent = quaseMsg;
+
+      const deathSummary = a.deathCause ? formatDeathSummary(a.deathCause) : null;
+      const resultText = race.result
         ? race.result +
           ' · ' +
-          seconds(a.finish) +
+          seconds(race.player.finish) +
           (race.duel ? ' · ' + seconds(Math.abs(race.margin)) + ' de diferença' : '')
         : '';
-      get('#summary').textContent = [a.cause, result].filter(Boolean).join(' • ');
+      get('#summary').textContent = [deathSummary?.reasonPtBr ?? a.cause, resultText]
+        .filter(Boolean)
+        .join(' • ');
+
+      const tipEl = get('#death-tip');
+      if (deathSummary) {
+        tipEl.hidden = false;
+        tipEl.textContent = 'Dica: ' + deathSummary.tipPtBr;
+      } else {
+        tipEl.hidden = true;
+        tipEl.textContent = '';
+      }
+
       get('#numbers').innerHTML =
         '<b>' +
-        Math.floor(a.distance) +
+        distInt +
         ' m</b><b>' +
         a.flow +
-        ' Flow</b><b>Recorde ' +
+        ' Flow</b><b>' +
+        a.coins +
+        ' ★</b><b>Recorde ' +
         record +
         ' m</b>';
     }
     if (playing) {
-      if (a.motion === 'wall') sfx.play('wall_run_loop');
+      if (zoneDirector.currentModality === 'parkour' && race.player.motion === 'wall') {
+        sfx.play('wall_run_loop');
+      }
+      music.setPaused(false);
       loop.reset();
       last = performance.now();
       canvas.focus({ preventScroll: true });
-    } else if (!over) sfx.stopAll();
+    } else if (!over) {
+      sfx.stopAll();
+      music.setPaused(true);
+    } else {
+      music.setPaused(true);
+    }
   }
+
   function start(seed = Math.floor(Math.random() * 0x100000000)) {
     void sfx.unlock();
+    void music.initialize();
     sfx.stopAll();
     sfx.play('ui_tap');
-    race = new AraraRace(seed, duel, signal);
+    race.reset(seed, duel);
+    skateRace.reset(seed);
+    surfRace.reset(seed);
+    snowboardRace.reset(seed);
+    zoneDirector.reset();
+    zoneDirector.attachComboChain(race.player.combo);
+    accumulatedDistance = 0;
+    race.player.steppedAnimEnabled = steppedEnabled;
+    race.player.reducedMotion = reduced.checked;
+    skateRace.player.steppedAnimEnabled = steppedEnabled;
+    skateRace.player.reducedMotion = reduced.checked;
+    surfRace.player.steppedAnimEnabled = steppedEnabled;
+    surfRace.player.reducedMotion = reduced.checked;
+    snowboardRace.player.steppedAnimEnabled = steppedEnabled;
+    snowboardRace.player.reducedMotion = reduced.checked;
+    music.stop();
+    music.setActiveModality('parkour', false);
+    music.setComboIntensity(0);
+    music.setMuted(!audio.checked);
+    music.start();
     until = 0;
     oldMeter = -1;
+    oldSpeed = -1;
     oldLead = -999;
+    oldHint = '';
+    oldFlow = -1;
+    oldPending = -1;
+    oldCoins = -1;
+    oldRank = '';
+    oldMult = -1;
+    oldTrick = '';
+    oldModality = '';
+    oldOverdrive = '';
+    oldLastMove = '';
+    oldQteActive = false;
+    qtePrompt.hidden = true;
+    comboPill.hidden = true;
     flash.textContent = '';
+    flash.className = '';
     scene.reset();
+    scene.setSteppedAnimation(steppedEnabled);
     show('playing');
     draw();
   }
+
   function pause() {
     if (screen === 'playing') show('paused');
   }
@@ -200,16 +754,39 @@ export function playArara(root: HTMLElement) {
   }
   function sound() {
     sfx.setMuted(!audio.checked);
+    music.setMuted(!audio.checked);
     get('#sound').innerHTML = icon(audio.checked ? 'sound' : 'mute');
     get('#sound').setAttribute('aria-pressed', String(audio.checked));
     if (audio.checked) {
       void sfx.unlock();
+      void music.initialize();
       sfx.play('ui_tap');
     }
   }
-  reduced.checked = scene.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  reduced.checked =
+    scene.reduced =
+    race.player.reducedMotion =
+    skateRace.player.reducedMotion =
+    surfRace.player.reducedMotion =
+    snowboardRace.player.reducedMotion =
+      matchMedia('(prefers-reduced-motion: reduce)').matches;
   reduced.onchange = () => {
-    scene.reduced = reduced.checked;
+    scene.reduced =
+      race.player.reducedMotion =
+      skateRace.player.reducedMotion =
+      surfRace.player.reducedMotion =
+      snowboardRace.player.reducedMotion =
+        reduced.checked;
+  };
+  stepped.checked = steppedEnabled;
+  stepped.onchange = () => {
+    steppedEnabled = stepped.checked;
+    race.player.steppedAnimEnabled = steppedEnabled;
+    skateRace.player.steppedAnimEnabled = steppedEnabled;
+    surfRace.player.steppedAnimEnabled = steppedEnabled;
+    snowboardRace.player.steppedAnimEnabled = steppedEnabled;
+    scene.setSteppedAnimation(steppedEnabled);
   };
   audio.onchange = sound;
   buzz.onchange = () => platform?.haptics.setEnabled(buzz.checked);
@@ -228,6 +805,29 @@ export function playArara(root: HTMLElement) {
   get('#help').onclick = () => show('help');
   get('#start').onclick = () => start();
   get('#restart').onclick = () => start(race.seed);
+  qtePrompt.onclick = () => {
+    if (screen !== 'playing') return;
+    if (zoneDirector.phase === 'transition_qte' && zoneDirector.qte.active) {
+      zoneDirector.submitQteGesture(
+        zoneDirector.qte.promptGesture ?? 'swipe_down',
+        activePlayer().onBeat,
+      );
+      draw();
+      return;
+    }
+    if (zoneDirector.currentModality === 'parkour') {
+      if (race.player.qte.active) {
+        race.player.submitQteGesture(race.player.qte.promptGesture ?? 'tap');
+        draw();
+      }
+    } else {
+      const ap = activePlayer();
+      if (ap.qte.active) {
+        ap.qte.submitGesture(ap.qte.promptGesture ?? 'tap', ap.combo, ap.onBeat);
+        draw();
+      }
+    }
+  };
   for (const mode of ['duel', 'solo']) {
     get('#' + mode).onclick = () => {
       duel = mode === 'duel';
@@ -239,19 +839,33 @@ export function playArara(root: HTMLElement) {
   canvas.onpointerdown = (e) => {
     if (
       screen === 'playing' &&
-      input.down(e.pointerId, e.clientX, e.clientY, canvas.clientWidth, e.timeStamp, race.player.x)
-    )
+      input.down(
+        e.pointerId,
+        e.clientX,
+        e.clientY,
+        canvas.clientWidth,
+        e.timeStamp,
+        activePlayer().x,
+      )
+    ) {
       canvas.setPointerCapture(e.pointerId);
+    }
   };
   canvas.onpointermove = (e) =>
-    input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, race.player.controls);
+    input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, activeControls());
   canvas.onpointerup = (e) => {
-    input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, race.player.controls);
-    input.up(e.pointerId);
+    input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, activeControls());
+    input.up(e.pointerId, e.timeStamp, activeControls());
   };
   canvas.onpointercancel = (e) => {
-    if (input.up(e.pointerId)) race.player.clearInput();
+    if (input.up(e.pointerId)) {
+      race.player.clearInput();
+      skateRace.player.controls.reset(skateRace.player.x);
+      surfRace.player.controls.reset(surfRace.player.x);
+      snowboardRace.player.controls.reset(snowboardRace.player.x);
+    }
   };
+
   const handlers = new AbortController();
   const opts = { signal: handlers.signal };
   window.addEventListener(
@@ -278,6 +892,10 @@ export function playArara(root: HTMLElement) {
           'KeyD',
           'KeyW',
           'KeyS',
+          'KeyE',
+          'KeyF',
+          'ShiftLeft',
+          'ShiftRight',
           'ArrowUp',
           'ArrowDown',
           'ArrowLeft',
@@ -286,12 +904,12 @@ export function playArara(root: HTMLElement) {
         ].includes(e.code)
       ) {
         e.preventDefault();
-        input.key(e.code, true, race.player.controls);
+        input.key(e.code, true, activeControls());
       }
     },
     opts,
   );
-  window.addEventListener('keyup', (e) => input.key(e.code, false, race.player.controls), opts);
+  window.addEventListener('keyup', (e) => input.key(e.code, false, activeControls()), opts);
   window.addEventListener(
     'resize',
     () => {
@@ -308,6 +926,7 @@ export function playArara(root: HTMLElement) {
     opts,
   );
   window.addEventListener('blur', pause, opts);
+
   void initMobilePlatform({
     onPause: pause,
     onResume: () => {
@@ -328,19 +947,84 @@ export function playArara(root: HTMLElement) {
   let oldMeter = -1,
     oldSpeed = -1,
     oldLead = -999,
-    oldHint = '';
+    oldHint = '',
+    oldFlow = -1,
+    oldPending = -1,
+    oldCoins = -1,
+    oldRank = '',
+    oldMult = -1,
+    oldTrick = '',
+    oldModality = '',
+    oldOverdrive = '',
+    oldLastMove = '',
+    oldQteActive = false;
+
   function draw() {
-    const a = race.player,
-      d = a.distance,
-      gap = d - race.rival.distance;
-    const compete = race.duel && !race.result;
-    scene.render(race);
-    const m = Math.floor(d),
-      kmh = Math.round(a.speed * 3.6);
+    const modality = zoneDirector.currentModality;
+    const ap = activePlayer();
+    const totalDist = accumulatedDistance + ap.distance;
+    const gap = race.player.distance - race.rival.distance;
+    const compete = modality === 'parkour' && race.duel && !race.result;
+    const transitionQte = zoneDirector.phase === 'transition_qte' && zoneDirector.qte.active;
+    const overdriveActive =
+      ('overdriveLeft' in ap && ap.overdriveLeft > 0) || zoneDirector.isOverdriveActive;
+    const overdriveExpiring =
+      (modality === 'surf' && surfRace.player.overdriveExpiring) ||
+      (modality === 'snowboard' && snowboardRace.player.overdriveExpiring) ||
+      (modality === 'parkour' &&
+        race.player.overdriveLeft > 0 &&
+        race.player.overdriveLeft <= 1.2) ||
+      zoneDirector.isOverdriveExpiring;
+    const overdriveState = overdriveExpiring ? 'expiring' : overdriveActive ? 'active' : 'none';
+
+    scene.render(
+      race,
+      skateRace,
+      modality,
+      transitionQte,
+      surfRace,
+      snowboardRace,
+      overdriveActive,
+    );
+
+    if (oldModality !== modality) {
+      oldModality = modality;
+      hud.dataset.zone = modality;
+      zonePill.dataset.zone = modality;
+      zonePill.textContent =
+        modality === 'skate'
+          ? 'SKATE'
+          : modality === 'surf'
+            ? 'SURF'
+            : modality === 'snowboard'
+              ? 'SNOWBOARD'
+              : 'PARKOUR';
+    }
+    if (oldOverdrive !== overdriveState) {
+      oldOverdrive = overdriveState;
+      hud.dataset.overdrive = overdriveState;
+    }
+
+    const m = Math.floor(totalDist),
+      kmh = Math.round(ap.speed * 3.6);
     if (m !== oldMeter) {
       oldMeter = m;
-      meters.textContent = m + ' m' + (d < LENGTH ? ' / 360' : '');
-      fill.style.transform = 'scaleX(' + (m % LENGTH) / LENGTH + ')';
+      if (modality === 'skate') {
+        meters.textContent = m + ' m';
+        fill.style.transform =
+          'scaleX(' + (skateRace.player.local % SKATE_LENGTH) / SKATE_LENGTH + ')';
+      } else if (modality === 'surf') {
+        meters.textContent = m + ' m';
+        fill.style.transform =
+          'scaleX(' + (surfRace.player.local % SURF_LENGTH) / SURF_LENGTH + ')';
+      } else if (modality === 'snowboard') {
+        meters.textContent = m + ' m';
+        fill.style.transform =
+          'scaleX(' + (snowboardRace.player.local % SNOWBOARD_LENGTH) / SNOWBOARD_LENGTH + ')';
+      } else {
+        meters.textContent = m + ' m' + (totalDist < LENGTH ? ' / 360' : '');
+        fill.style.transform = 'scaleX(' + (m % LENGTH) / LENGTH + ')';
+      }
       opponent.hidden = !compete;
       if (compete) opponent.style.left = clamp((race.rival.distance / LENGTH) * 100, 0, 100) + '%';
     }
@@ -357,79 +1041,333 @@ export function playArara(root: HTMLElement) {
         ? (delta > 0 ? '+' : '') + (delta / 10).toFixed(1).replace('.', ',') + ' m'
         : '';
     }
-    const h = guidance(race);
+
+    // Combo HUD & Style Rank
+    const snap = ap.getSnapshot();
+    const beatPulse = reduced.checked ? 0 : Math.max(0, 1 - snap.beatPhase * 2.5);
+    hud.style.setProperty('--beat', beatPulse.toFixed(3));
+
+    if (snap.styleRank !== oldRank || snap.comboMultiplier !== oldMult) {
+      oldRank = snap.styleRank;
+      oldMult = snap.comboMultiplier;
+      rankBadge.dataset.rank = snap.styleRank;
+      rankLetter.textContent = snap.styleRank;
+      rankMult.textContent = '×' + snap.comboMultiplier;
+    }
+
+    const pending = Math.floor(snap.pendingFlow);
+    if (pending !== oldPending || snap.lastTrickName !== oldTrick) {
+      oldPending = pending;
+      oldTrick = snap.lastTrickName;
+      comboPill.hidden = pending <= 0 && snap.comboCount <= 0;
+      if (!comboPill.hidden) {
+        comboTrick.textContent = snap.lastTrickName || 'CADEIA';
+        comboPending.textContent = '+' + pending;
+      }
+    }
+
+    const flowInt = Math.floor(snap.flowScore);
+    if (flowInt !== oldFlow) {
+      oldFlow = flowInt;
+      flowTotal.textContent = flowInt + ' FLOW';
+    }
+    if (snap.coins !== oldCoins) {
+      oldCoins = snap.coins;
+      coinsTotal.textContent = snap.coins + ' ★';
+    }
+
+    // Diegetic QTE Prompt Overlay (suporta tanto QTE de transição quanto setpiece local)
+    const activeQte = transitionQte ? zoneDirector.qte : ap.qte;
+    if (activeQte.active !== oldQteActive) {
+      oldQteActive = activeQte.active;
+      qtePrompt.hidden = !activeQte.active;
+      if (activeQte.active) {
+        const prompt = formatQteGesturePrompt(activeQte.promptGesture);
+        qteGlyph.textContent = prompt.glyph;
+        qteLabel.textContent = activeQte.label;
+        qteHint.textContent = prompt.hint;
+      }
+    }
+    if (activeQte.active) {
+      const ratio =
+        activeQte.durationSec > 0 ? clamp(activeQte.timeRemainingSec / activeQte.durationSec, 0, 1) : 0;
+      qteArc.style.strokeDashoffset = (QTE_ARC_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
+    }
+
+    const h = activeQte.active
+      ? ''
+      : guidance(race, skateRace, surfRace, snowboardRace, modality);
     if (oldHint !== h) {
       oldHint = h;
       hint.textContent = h;
     }
-    if (a.time >= until && flash.textContent) flash.textContent = '';
-  }
-  function steps(n: number) {
-    for (let i = 0; i < n && screen === 'playing'; i++) {
-      const onWall = race.player.motion === 'wall';
-      race.step();
-      if (onWall && race.player.motion !== 'wall') sfx.stopLoop('wall_run_loop');
-      if (race.player.cause) show('gameover');
+    if (ap.time >= until && flash.textContent) {
+      flash.textContent = '';
+      flash.className = '';
     }
   }
+
+  function steps(n: number) {
+    for (let i = 0; i < n && screen === 'playing'; i++) {
+      let ap = activePlayer();
+      const ctrl = activeControls();
+      music.setComboIntensity(clamp(ap.combo.chainCount / 8, 0, 1));
+      music.update(FIXED_TIMESTEP_SEC);
+      ap.beatPhase = music.getBeatPhase();
+      ap.onBeat = music.isOnBeat();
+
+      let resolvedTransitionThisTick = false;
+      if (zoneDirector.phase === 'transition_qte' && zoneDirector.qte.active && ctrl.gesture) {
+        const g = ctrl.gesture;
+        ctrl.gesture = '';
+        ctrl.action = '';
+        const res = zoneDirector.submitQteGesture(g, ap.onBeat);
+        resolvedTransitionThisTick = res.resolved;
+        ap = activePlayer();
+        ap.beatPhase = music.getBeatPhase();
+        ap.onBeat = music.isOnBeat();
+      }
+
+      if (zoneDirector.currentModality === 'skate') {
+        skateRace.step();
+      } else if (zoneDirector.currentModality === 'surf') {
+        surfRace.step();
+      } else if (zoneDirector.currentModality === 'snowboard') {
+        snowboardRace.step();
+      } else {
+        const onWall = race.player.motion === 'wall';
+        race.step();
+        if (onWall && race.player.motion !== 'wall') sfx.stopLoop('wall_run_loop');
+      }
+
+      ap = activePlayer();
+      if (
+        zoneDirector.currentModality === 'snowboard' &&
+        ap.lastMove === 'Edge Carve' &&
+        oldLastMove !== 'Edge Carve'
+      ) {
+        message('EDGE CARVE!', 0.75, 'is-beat');
+      }
+      oldLastMove = ap.lastMove;
+
+      if (ap.cause) {
+        show('gameover');
+        break;
+      }
+
+      if (!resolvedTransitionThisTick) {
+        zoneDirector.update(
+          FIXED_TIMESTEP_SEC,
+          ap.speed * FIXED_TIMESTEP_SEC,
+          ap.speed,
+          ap.combo,
+          ap.onBeat,
+        );
+      }
+    }
+  }
+
   function animate(now: number) {
     const dt = (now - last) * 0.001;
     last = now;
     if (screen === 'playing' && !frozen) {
+      input.pollHold(now, activeControls());
       scene.sample(dt);
       steps(loop.advance(dt).steps);
       draw();
     }
     raf = requestAnimationFrame(animate);
   }
-  if (new URLSearchParams(location.search).has('bench'))
-    Object.assign(window, {
-      __FLOWSTATE_DEBUG__: {
-        startRun: start,
-        getMetrics: () => scene.getMetrics(),
-        getGraphicsInfo: () => scene.getGraphicsInfo(),
-        getState: () => screen,
-        getSnapshot: () => {
-          const a = race.player;
-          return {
-            distanceMeters: a.distance,
-            lateralX: a.x,
-            y: a.y,
-            speedMps: a.speed,
-            locomotion: a.motion,
-            score: a.flow,
-            opponent: race.rival.distance,
-            result: race.result,
-            margin: race.margin,
-            cause: a.cause,
-          };
-        },
-        freeze: (v: boolean) => {
-          frozen = v;
-        },
-        triggerGesture: (name: string) => {
-          const c = race.player.controls;
-          if (name === 'swipe_up' || name === 'swipe_down')
-            c.action = name === 'swipe_up' ? 'jump' : 'slide';
-          else c.target = name === 'swipe_right' ? 4 : -4;
-        },
-        setQualityTier: (v: PerformanceTier) => scene.quality.setManualTier(v),
-        stepSimulation: (n = 1) => {
-          steps(n);
-          draw();
-        },
-        setCameraDebugPose: (pose: DebugPose | null) => {
-          scene.debugPose = pose;
-          draw();
-        },
-        forceState: (v: string) => {
-          if (v === 'gameover') {
-            race.player.die('Queda entre os telhados');
-            show('gameover');
+
+  const debugApi: FlowstateDebugApi = {
+    startRun: start,
+    freeze: (v: boolean) => {
+      frozen = v;
+    },
+    stepSimulation: (n = 1) => {
+      steps(Math.max(0, Math.floor(n)));
+      draw();
+    },
+    getState: () => screen,
+    getMetrics: () => scene.getMetrics(),
+    getGraphicsInfo: () => scene.getGraphicsInfo(),
+    getSceneInfo: () => scene.getSceneInfo(),
+    getColdStartMs: () => scene.getMetrics().coldStartMs,
+    setQuality: (selection: QualitySelection) => {
+      quality.value = selection;
+      if (selection === 'auto') scene.quality.setAutoEnabled(true);
+      else scene.quality.setManualTier(selection);
+      draw();
+    },
+    setQualityTier: (v: PerformanceTier) => {
+      quality.value = v;
+      scene.quality.setManualTier(v);
+      draw();
+    },
+    setSteppedAnimation: (enabled: boolean) => {
+      steppedEnabled = enabled;
+      stepped.checked = enabled;
+      race.player.steppedAnimEnabled = enabled;
+      skateRace.player.steppedAnimEnabled = enabled;
+      surfRace.player.steppedAnimEnabled = enabled;
+      snowboardRace.player.steppedAnimEnabled = enabled;
+      scene.setSteppedAnimation(enabled);
+      draw();
+    },
+    setCameraDebugPose: (pose: DebugPose | null) => {
+      scene.debugPose = pose;
+      draw();
+    },
+    triggerGesture: (name: GestureType | string) => {
+      const c = activeControls();
+      if (name === 'swipe_up') {
+        c.action = 'jump';
+        c.gesture = 'swipe_up';
+      } else if (name === 'swipe_down') {
+        c.action = 'slide';
+        c.gesture = 'swipe_down';
+      } else if (name === 'swipe_left') {
+        c.target = -4;
+        c.gesture = 'swipe_left';
+      } else if (name === 'swipe_right') {
+        c.target = 4;
+        c.gesture = 'swipe_right';
+      } else if (name === 'tap') {
+        c.gesture = 'tap';
+      } else if (name === 'double_tap') {
+        c.gesture = 'double_tap';
+      } else if (name === 'hold_start') {
+        c.holding = true;
+        c.gesture = 'hold_start';
+      } else if (name === 'hold_end') {
+        c.holding = false;
+        c.gesture = 'hold_end';
+      }
+    },
+    triggerQte: (qteId = 'mural_exit') => {
+      const preset = QTE_PRESETS[qteId as keyof typeof QTE_PRESETS] ?? QTE_PRESETS.mural_exit;
+      const triggered = activePlayer().qte.trigger(preset);
+      draw();
+      return triggered;
+    },
+    triggerZoneTransition: (target = 'skate') => {
+      const targetModality: ModalityId | null =
+        target === 'parkour' || target === 'DROP!'
+          ? 'parkour'
+          : target === 'skate' || target === 'CRASH!'
+            ? 'skate'
+            : target === 'surf' || target === 'SPLASH!'
+              ? 'surf'
+              : target === 'snowboard' || target === 'FREEZE!'
+                ? 'snowboard'
+                : null;
+      if (targetModality === null) {
+        const valid: TransitionOnomatopoeia =
+          target === 'SPLASH!' || target === 'FREEZE!' || target === 'DROP!'
+            ? target
+            : 'CRASH!';
+        const triggered = activePlayer().qte.trigger(getTransitionQtePreset(valid));
+        draw();
+        return triggered;
+      }
+      if (zoneDirector.currentModality === targetModality) {
+        return false;
+      }
+      // Se o alvo não for a próxima zona imediata no ciclo, avança intermediárias limpas.
+      let guard = 0;
+      while (zoneDirector.nextModality !== targetModality && guard < 3) {
+        guard += 1;
+        const cur = activePlayer();
+        scene.prewarmZone(zoneDirector.nextModality, race.seed);
+        if (zoneDirector.triggerTransition(cur.speed, cur.combo)) {
+          zoneDirector.submitQteGesture(zoneDirector.qte.promptGesture ?? 'swipe_down', false);
+        }
+      }
+      scene.prewarmZone(targetModality, race.seed);
+      const ap = activePlayer();
+      const triggered = zoneDirector.triggerTransition(ap.speed, ap.combo);
+      draw();
+      return triggered;
+    },
+    forceState: (v: Screen, options?: { reason?: DeathCauseCode }) => {
+      if (v === 'gameover') {
+        const ap = activePlayer();
+        if (!ap.cause) {
+          const reason = options?.reason ?? 'frontal_collision';
+          const text =
+            reason === 'gap_fall'
+              ? 'Queda entre os telhados'
+              : reason === 'overhead_collision'
+                ? 'Deslize sob o cano'
+                : reason === 'low_obstacle_trip'
+                  ? 'Salte a barreira'
+                  : 'Desvie do reservatório';
+          if (zoneDirector.currentModality === 'parkour') {
+            race.player.die(text);
+          } else {
+            ap.cause = text;
+            ap.motion = 'fall';
           }
-        },
-      },
-    });
+        }
+        show('gameover');
+      } else if (v === 'playing') {
+        if (activePlayer().cause) start(race.seed);
+        else show('playing');
+      } else {
+        show(v);
+      }
+      draw();
+    },
+    getSnapshot: () => {
+      const ap = activePlayer();
+      const snap = ap.getSnapshot();
+      const transitionQte = zoneDirector.phase === 'transition_qte' && zoneDirector.qte.active;
+      const activeQte = transitionQte ? zoneDirector.qte : ap.qte;
+      return {
+        distanceMeters: accumulatedDistance + ap.distance,
+        zoneDistanceMeters: ap.distance,
+        lateralX: ap.x,
+        y: ap.y,
+        speedMps: ap.speed,
+        locomotion: ap.motion,
+        score: ap.flow,
+        coins: snap.coins,
+        flowScore: snap.flowScore,
+        pendingFlow: snap.pendingFlow,
+        lastCashInFlow: snap.lastCashInFlow,
+        lastTrickName: snap.lastTrickName,
+        styleRank: snap.styleRank,
+        comboCount: snap.comboCount,
+        comboMultiplier: snap.comboMultiplier,
+        modality: zoneDirector.currentModality,
+        zonePhase: zoneDirector.phase,
+        activeTransitionId: zoneDirector.activeTransitionId ?? snap.activeTransitionId,
+        invulnRemainingSec: snap.invulnRemainingSec,
+        activeQte: activeQte.active
+          ? {
+              qteId: activeQte.qteId,
+              promptGesture: activeQte.promptGesture,
+              label: activeQte.label,
+              timeRemainingSec: activeQte.timeRemainingSec,
+            }
+          : null,
+        qteActive: activeQte.active,
+        qtePromptGesture: activeQte.promptGesture,
+        qteTimeRemainingSec: activeQte.timeRemainingSec,
+        deathCause: snap.deathCause,
+        steppedAnimEnabled: snap.steppedAnimEnabled,
+        beatPhase: snap.beatPhase,
+        overdriveRemainingSec: snap.overdriveRemainingSec,
+        originOffsetMeters: snap.originOffsetMeters,
+        opponent: race.rival.distance,
+        result: race.result,
+        margin: race.margin,
+        cause: ap.cause,
+      };
+    },
+  };
+  window.__FLOWSTATE_DEBUG__ = debugApi;
+
   show('title');
   raf = requestAnimationFrame(animate);
   return {
@@ -437,6 +1375,10 @@ export function playArara(root: HTMLElement) {
       disposed = true;
       cancelAnimationFrame(raf);
       handlers.abort();
+      for (let i = 0; i < unsubEvents.length; i++) {
+        unsubEvents[i]!();
+      }
+      music.dispose();
       scene.dispose();
       platform?.dispose();
       sfx.dispose();

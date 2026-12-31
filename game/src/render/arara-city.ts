@@ -1,15 +1,19 @@
 import * as T from 'three';
-import { type Batch, chalk, ink, random, red, sun, teal, SLOPE, type V } from './arara-mesh';
+import { Batch, chalk, ink, random, red, sun, teal, SLOPE, type V } from './arara-mesh';
 import { center } from '../modes/parkour/arara-course';
 
-const paints = [0xff9659, 0xffcc58, 0x38c5cb, 0xfb7968, 0xffe2aa, 0x68b4e4, 0xf78d50, 0xffe6bf];
+const paints = [
+  0xff9659, 0xffcc58, 0x38c5cb, 0xfb7968, 0xffe2aa, 0x68b4e4, 0xf78d50, 0xffe6bf, 0xff6e91,
+  0x57d6a1,
+];
 const flags = [teal, red, 0xffb800, 0xff4394, chalk, 0x388ef2];
+const ridgeColors = [0x4c87b8, 0x3b6e9c, 0x2d5882];
 
 function palm(b: Batch, x: number, y: number, s: number, h: number) {
   const side = x < 0 ? 1 : -1;
   const top: V = [x + side * 0.6, y + h, s];
   b.pole([x, y, s], top, 0.23, 0x895347, 0.12);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 8; i++) {
     const a = i * 2.4,
       dx = Math.cos(a),
       dz = Math.sin(a);
@@ -22,12 +26,12 @@ function palm(b: Batch, x: number, y: number, s: number, h: number) {
     for (const k of [-1, 1]) {
       const color = k > 0 ? 0x93d333 : 0x268558;
       b.quad(top, pt(0.48, k * 0.35), pt(0.87, k * 0.18), pt(1, 0), color);
-      for (let j = 0; j < 5; j++)
+      for (let j = 0; j < 4; j++)
         b.quad(
-          pt(0.2 + j * 0.13, 0),
-          pt(0.3 + j * 0.13, 0),
-          pt(0.5 + j * 0.12, k * 0.42),
-          pt(0.5 + j * 0.12, k * 0.42),
+          pt(0.2 + j * 0.15, 0),
+          pt(0.32 + j * 0.15, 0),
+          pt(0.52 + j * 0.13, k * 0.42),
+          pt(0.52 + j * 0.13, k * 0.42),
           color,
         );
     }
@@ -37,8 +41,8 @@ function palm(b: Batch, x: number, y: number, s: number, h: number) {
 function garden(b: Batch, x: number, y: number, s: number) {
   b.box(x, y + 0.29, s, 0.88, 0.58, 2, 0xba6042);
   b.box(x, y + 0.54, s, 0.95, 0.17, 2.08, 0xec8651);
-  for (let i = 0; i < 10; i++) {
-    const z = s - 0.84 + i * 0.18;
+  for (let i = 0; i < 8; i++) {
+    const z = s - 0.8 + i * 0.22;
     b.pole(
       [x, y + 0.55, z],
       [x + 0.53 * Math.sin(i * 5), y + 1.3 + 0.45 * Math.cos(i * 3), z + 0.42 * Math.cos(i)],
@@ -51,112 +55,238 @@ function garden(b: Batch, x: number, y: number, s: number) {
   }
 }
 
-// Bairros em três planos. As casas próximas têm portas, toldos e varandas
-// modeladas. As encostas ao fundo só precisam da silhueta e das janelas.
-export function street(b: Batch, start: number) {
-  const rng = random(start + 77);
+function pergola(b: Batch, x: number, y: number, s: number, width: number, depth: number) {
+  const hw = width * 0.45;
+  const hd = depth * 0.45;
+  for (const kx of [-1, 1]) {
+    for (const kz of [-1, 1]) {
+      b.pole([x + kx * hw, y, s + kz * hd], [x + kx * hw, y + 2.1, s + kz * hd], 0.08, 0x895347);
+    }
+  }
+  for (let i = -2; i <= 2; i++) {
+    b.box(x, y + 2.14, s + i * (hd * 0.45), width * 0.96, 0.1, 0.12, 0xba6042);
+  }
+  b.box(x, y + 2.24, s, width * 0.82, 0.16, depth * 0.72, 0x57ab36);
+}
+
+export function streetArtMural(
+  b: Batch,
+  x: number,
+  y: number,
+  s: number,
+  facing: 'wallL' | 'wallR' | 'front',
+  motif: 'chevron' | 'wing' | 'burst' | 'stripe' = 'wing',
+  color = teal,
+) {
+  b.stencil(x, y, s, 3.6, 2.4, color, facing, motif);
+}
+
+/** Silhueta 3D em camadas do Pão de Açúcar, Morro da Urca e cabos do bondinho. */
+export function sugarloafParallax(b: Batch, s: number) {
+  b.layer('facade');
+  b.ridge(
+    [
+      [32, -8, s + 44],
+      [40, 5, s + 42],
+      [47, 16, s + 40],
+      [52, 20, s + 39],
+      [57, 15, s + 40],
+      [63, 7, s + 41],
+      [71, 10, s + 42],
+      [80, -7, s + 44],
+    ],
+    -16,
+    ridgeColors[2]!,
+    12,
+  );
+  b.ridge(
+    [
+      [-72, -8, s + 34],
+      [-56, 8, s + 32],
+      [-42, 13, s + 30],
+      [-30, 3, s + 31],
+      [-22, -8, s + 34],
+    ],
+    -16,
+    ridgeColors[0]!,
+    10,
+  );
+  b.pole([51, 19, s + 39], [69, 9, s + 41], 0.06, ink, 0.06, 4);
+}
+
+// Bairros em três planos: fachadas assimétricas vibrantes, lajes equipadas,
+// estêncis de arte urbana e encostas 3D em camadas com paralaxe real.
+export function street(b: Batch, start: number, variant = 0) {
+  const rng = random(start + 77 + variant * 131);
+  const sectorIdx = Math.floor(start / 30);
+
+  // Encostas 3D ao fundo nos setores abertos para a baía e colinas (fora do passe de sombra).
+  b.layer('facade');
   for (const k of [-1, 1]) {
-    for (let i = 0; i < 18; i++) {
-      const z = start + rng() * 30,
-        x = k * (14 + rng() * 27),
-        y = -12 + rng() * 15;
-      const w = 3.6 + rng() * 5;
+    const baseSlope = -12 + ((sectorIdx + variant) % 3) * 1.6;
+    const h1 = 5 + rng() * 7;
+    const h2 = 8 + rng() * 8;
+    b.ridge(
+      [
+        [k * 31, baseSlope, start + 2],
+        [k * 41, baseSlope + h1, start + 11],
+        [k * 49, baseSlope + h2, start + 20],
+        [k * 43, baseSlope + 3, start + 29],
+      ],
+      -18,
+      ridgeColors[(sectorIdx + (k > 0 ? 1 : 0)) % ridgeColors.length]!,
+      9,
+    );
+  }
+  if (sectorIdx === 4 || sectorIdx === 7) {
+    sugarloafParallax(b, start + 10);
+  }
+
+  for (const k of [-1, 1]) {
+    // Plano médio/fundo: casario escalonado na encosta da favela.
+    for (let i = 0; i < 16; i++) {
+      const z = start + rng() * 30;
+      const x = k * (14.5 + rng() * 26);
+      const y = -11 + rng() * 16;
+      const w = 3.2 + rng() * 5.2;
+      const d = 3.8 + rng() * 2.4;
+      const color = paints[(Math.floor(rng() * paints.length) + variant) % paints.length]!;
       b.layer('facade');
-      b.box(x, y - 9, z, w, 18, 4.5, paints[Math.floor(rng() * paints.length)]!);
-      b.box(x, y, z, w + 0.35, 0.28, 4.8, 0xfa8e57);
+      b.box(x, y - 9, z, w, 18, d, color);
+      b.box(x, y, z, w + 0.35, 0.28, d + 0.3, i % 3 === 0 ? 0xf17546 : 0xfa8e57);
       b.layer('trim');
       for (let m = 0; m < 3; m++) {
-        const cx = x + w * (m - 1) * 0.3,
-          face = z - 2.33;
+        const cx = x + w * (m - 1) * 0.29;
+        const face = z - d * 0.5 - 0.08;
         b.quad(
-          [cx - 0.465, y - 1.83, face],
-          [cx + 0.465, y - 1.83, face],
-          [cx + 0.465, y - 0.61, face],
-          [cx - 0.465, y - 0.61, face],
+          [cx - 0.44, y - 1.83, face],
+          [cx + 0.44, y - 1.83, face],
+          [cx + 0.44, y - 0.61, face],
+          [cx - 0.44, y - 0.61, face],
           0x29518b,
         );
       }
-      if (i % 4 === 0) b.box(x, y + 0.59, z, 1.25, 1.15, 1.2, 0x5785bc);
+      if (i % 4 === 0) b.waterTank(x + k * 0.4, y + 0.14, z);
+      else if (i % 5 === 0) b.box(x, y + 0.59, z, 1.25, 1.15, 1.2, 0x5785bc);
     }
+
+    // Plano próximo: edifícios assimétricos com recuos, toldos, varais, lajes e murais.
     for (let i = 0; i < 4; i++) {
-      const n = (start / 30) * 4 + i,
-        z = start + i * 7.5 + 3.75;
+      const n = sectorIdx * 4 + i + variant * 7;
+      const z = start + i * 7.5 + 3.75;
       const market = k < 0 && z > 55 && z < 94;
       const scenic = (k > 0 && z > 46 && z < 102) || (n % 6 < 2 && !market);
-      const edge = scenic ? 9.3 : 6.4 + rng() * 1.4;
-      const x = k * (edge + 3);
-      const y = scenic ? -3 - rng() * 5 : market ? 5 : 1 + rng() * 7;
-      const paint = paints[(n * 3 + (k + 1)) % paints.length]!;
-      const trim = flags[n % flags.length]!;
+      const width = scenic ? 5.8 : 5.4 + ((n + variant) % 3) * 0.75 + rng() * 0.6;
+      const depth = 6.2 + ((n * 3 + variant) % 3) * 0.55;
+      const edge = scenic ? 9.3 : 6.25 + ((n + variant) % 4) * 0.42 + rng() * 0.5;
+      const x = k * (edge + width * 0.5);
+      const y = scenic
+        ? -3 - rng() * 5
+        : market
+          ? 5
+          : 0.6 + ((n * 5 + variant) % 5) * 1.45 + rng() * 1.4;
+      const paint = paints[(n * 3 + (k + 1) + variant) % paints.length]!;
+      const trim = flags[(n + variant) % flags.length]!;
+
       b.layer('solid');
-      b.box(x, y - 9, z, 6, 18, 7.15, paint);
-      b.box(x, y, z, 6.3, 0.26, 7.43, chalk);
-      b.box(x, y + 0.27, z, 6.14, 0.3, 7.35, 0xf17546);
+      b.box(x, y - 9, z, width, 18, depth, paint);
+      b.box(x, y, z, width + 0.3, 0.26, depth + 0.3, chalk);
+      b.box(x, y + 0.27, z, width + 0.14, 0.3, depth + 0.2, n % 2 ? 0xf17546 : 0xd6704e);
+
+      // Recuo superior assimétrico ou terraço com pérgola/caixa d'água.
+      if (!scenic && n % 2 === 0) {
+        const penthouseW = width * 0.58;
+        const penthouseD = depth * 0.56;
+        const px = x + k * 0.8;
+        b.box(px, y + 1.25, z, penthouseW, 1.8, penthouseD, paints[(n + 4) % paints.length]!);
+        b.box(px, y + 2.2, z, penthouseW + 0.2, 0.2, penthouseD + 0.2, chalk);
+      }
+
       for (let f = 0; f < 3; f++) {
         b.layer('facade');
         const fy = y - 1.6 - f * 3;
         for (let j = 0; j < 3; j++) {
-          const p = z - 2.15 + j * 2.15;
-          b.box(edge * k, fy, p, 0.16, 1.6, 1.37, chalk);
+          const p = z - depth * 0.3 + j * (depth * 0.3);
+          b.box(edge * k, fy, p, 0.16, 1.6, 1.32, chalk);
           const glass = (edge - 0.17) * k;
           b.quad(
-            [glass, fy - 0.705, p - 0.56],
-            [glass, fy + 0.705, p - 0.56],
-            [glass, fy + 0.705, p + 0.56],
-            [glass, fy - 0.705, p + 0.56],
+            [glass, fy - 0.705, p - 0.54],
+            [glass, fy + 0.705, p - 0.54],
+            [glass, fy + 0.705, p + 0.54],
+            [glass, fy - 0.705, p + 0.54],
             0x223958,
           );
           b.layer('trim');
           b.box((edge - 0.19) * k, fy + 0.22, p, 0.08, 0.95, 0.07, 0x55bbd1);
           b.layer('facade');
-          const cx = x + (j - 1) * 1.92,
-            pane = z - 3.66;
+          const cx = x + (j - 1) * (width * 0.31);
+          const pane = z - depth * 0.5 - 0.08;
           b.quad(
-            [cx - 0.55, fy - 0.765, pane],
-            [cx + 0.55, fy - 0.765, pane],
-            [cx + 0.55, fy + 0.765, pane],
-            [cx - 0.55, fy + 0.765, pane],
+            [cx - 0.54, fy - 0.765, pane],
+            [cx + 0.54, fy - 0.765, pane],
+            [cx + 0.54, fy + 0.765, pane],
+            [cx - 0.54, fy + 0.765, pane],
             0x223958,
           );
-          b.box(x + (j - 1) * 1.92, fy - 0.79, z - 3.66, 1.4, 0.13, 0.2, chalk);
+          b.box(cx, fy - 0.79, pane, 1.36, 0.13, 0.2, chalk);
         }
         if (scenic || f === 2) continue;
-        b.box((edge - 0.37) * k, fy - 0.93, z, 1.15, 0.2, 6.6, chalk);
+        b.box((edge - 0.37) * k, fy - 0.93, z, 1.15, 0.2, depth * 0.9, chalk);
         b.layer('trim');
-        b.box((edge - 0.91) * k, fy, z, 0.09, 0.11, 6.6, ink);
-        for (let j = -5; j <= 5; j++)
-          b.box((edge - 0.89) * k, fy - 0.5, z + j * 0.64, 0.05, 1, 0.055, ink);
-        if (n % 2 === 1)
+        b.box((edge - 0.91) * k, fy, z, 0.09, 0.11, depth * 0.9, ink);
+        for (let j = -4; j <= 4; j++)
+          b.box((edge - 0.89) * k, fy - 0.5, z + j * (depth * 0.1), 0.05, 1, 0.055, ink);
+        if ((n + f) % 2 === 1)
           for (let j = 0; j < 4; j++)
             b.box(
               (edge - 0.97) * k,
               fy - 0.41,
-              z - 2 + j,
+              z - 1.8 + j * 1.1,
               0.06,
-              0.76 + rng() * 0.63,
-              0.72,
-              flags[(n + j) % 6]!,
+              0.72 + rng() * 0.62,
+              0.7,
+              flags[(n + j + variant) % 6]!,
             );
       }
+
+      b.layer('trim');
+      // Arte de rua / condensadores de AC nas fachadas voltadas para a pista.
+      if (!scenic && n % 3 === 2) {
+        streetArtMural(
+          b,
+          edge * k,
+          y - 3.2,
+          z,
+          k < 0 ? 'wallL' : 'wallR',
+          n % 2 ? 'wing' : 'chevron',
+          trim,
+        );
+      }
+      if (!scenic && n % 2 === 0) {
+        b.acUnit((edge - 0.28) * k, y - 1.1, z + 1.6, -k);
+      }
+
       b.layer('solid');
       if (market || (!scenic && n % 3 === 0)) {
         const high = market ? 1.4 : 3.5;
-        for (let j = 0; j < 12; j++) {
-          const a = z - 3 + j * 0.5,
-            c = j % 2 ? chalk : trim;
+        for (let j = 0; j < 10; j++) {
+          const a = z - 2.75 + j * 0.55;
+          const c = j % 2 ? chalk : trim;
           b.quad(
             [edge * k, high + 0.76, a],
-            [edge * k, high + 0.76, a + 0.5],
-            [(edge - 2.05) * k, high, a + 0.5],
+            [edge * k, high + 0.76, a + 0.55],
+            [(edge - 2.05) * k, high, a + 0.55],
             [(edge - 2.05) * k, high, a],
             c,
           );
-          b.box((edge - 2.05) * k, high - 0.15, a + 0.25, 0.05, 0.33, 0.5, c);
+          b.box((edge - 2.05) * k, high - 0.15, a + 0.275, 0.05, 0.33, 0.55, c);
         }
       }
       if (n % 3 === 1 || scenic) palm(b, k * (edge + 0.4), y, z, 4 + rng() * 4);
       b.layer('trim');
       if (!scenic && n % 2 === 0) garden(b, k * 6, market ? -1.6 : 0, z);
+      if (!scenic && n % 4 === 1) pergola(b, x - k * 0.6, y + 0.42, z, width * 0.6, depth * 0.6);
+      if (!scenic && n % 4 === 3) b.waterTank(x + k * 0.6, y + 0.42, z - 1.1);
       b.layer('solid');
     }
   }
@@ -230,3 +360,155 @@ export function mural(material: T.MeshStandardMaterial) {
   mesh.receiveShadow = true;
   return mesh;
 }
+
+export interface FlyingMacawsHandle {
+  readonly mesh: T.InstancedMesh;
+  update(timeSec: number, playerS: number): void;
+  dispose(): void;
+}
+
+/** Revoada instanciada de araras (1 draw call, zero alocação por quadro). */
+export function createFlyingMacaws(material: T.Material, count = 12): FlyingMacawsHandle {
+  const b = new Batch(false);
+  // Corpo azul/dourado e asas estilizadas em V para leitura nítida em voo.
+  b.box(0, 0, 0, 0.14, 0.12, 0.56, 0x1688e8);
+  b.box(0, -0.02, 0.34, 0.08, 0.04, 0.36, sun);
+  b.quad([-0.06, 0.03, -0.14], [-0.72, 0.22, 0.08], [-0.55, 0.14, 0.26], [-0.06, 0.02, 0.16], red);
+  b.quad([0.06, 0.03, -0.14], [0.06, 0.02, 0.16], [0.55, 0.14, 0.26], [0.72, 0.22, 0.08], red);
+  const proto = b.mesh(material);
+  const geo = proto.geometry;
+
+  const mesh = new T.InstancedMesh(geo, material, count);
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+
+  const phases = new Float32Array(count);
+  const baseOffsetsX = new Float32Array(count);
+  const baseOffsetsY = new Float32Array(count);
+  const baseOffsetsZ = new Float32Array(count);
+  const rng = random(903);
+  for (let i = 0; i < count; i++) {
+    phases[i] = rng() * Math.PI * 2;
+    baseOffsetsX[i] = (rng() - 0.5) * 18;
+    baseOffsetsY[i] = 4.5 + rng() * 9;
+    baseOffsetsZ[i] = 14 + rng() * 48;
+  }
+
+  const scratch = new T.Object3D();
+
+  return {
+    mesh,
+    update(timeSec: number, playerS: number) {
+      const road = center(playerS + 28);
+      for (let i = 0; i < count; i++) {
+        const ph = phases[i]!;
+        const t = timeSec * 1.6 + ph;
+        const x = road + baseOffsetsX[i]! + Math.sin(t * 0.7) * 5.2;
+        const y = baseOffsetsY[i]! - (playerS + baseOffsetsZ[i]!) * SLOPE + Math.sin(t * 2.8) * 0.7;
+        const z = -(playerS + baseOffsetsZ[i]!) + Math.cos(t * 0.55) * 6;
+        scratch.position.set(x, y, z);
+        scratch.rotation.set(Math.sin(t * 6) * 0.18, Math.cos(t * 0.7) * 0.35, Math.sin(t * 0.7) * 0.24);
+        scratch.scale.setScalar(1.0 + (i % 3) * 0.18);
+        scratch.updateMatrix();
+        mesh.setMatrixAt(i, scratch.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+    dispose() {
+      geo.dispose();
+    },
+  };
+}
+
+export interface CableCarHandle {
+  readonly mesh: T.Mesh;
+  update(timeSec: number, playerS: number): void;
+  dispose(): void;
+}
+
+/** Bondinho animado cruzando a vista da baía (1 draw call, zero alocação por quadro). */
+export function createCableCar(material: T.Material): CableCarHandle {
+  const b = new Batch(false);
+  b.box(0, 0, 0, 2.3, 1.35, 1.4, red);
+  b.box(0, 0.74, 0, 2.15, 0.18, 1.28, chalk);
+  b.box(0, 0.14, 0, 2.34, 0.52, 1.44, 0x223958);
+  b.pole([0, 0.82, 0], [0, 1.85, 0], 0.06, ink);
+  const mesh = b.mesh(material);
+  mesh.castShadow = false;
+
+  return {
+    mesh,
+    update(timeSec: number, playerS: number) {
+      const cycle = (Math.sin(timeSec * 0.28) + 1) * 0.5;
+      const x = 18 + cycle * 26;
+      const y = 18 - cycle * 6 - (playerS + 75) * SLOPE;
+      const z = -(playerS + 78);
+      mesh.position.set(x, y, z);
+      mesh.rotation.z = Math.sin(timeSec * 1.4) * 0.04;
+    },
+    dispose() {
+      mesh.geometry.dispose();
+    },
+  };
+}
+
+export interface AnimatedClotheslineHandle {
+  readonly mesh: T.InstancedMesh;
+  update(timeSec: number, playerS: number): void;
+  dispose(): void;
+}
+
+/** Varais e flâmulas balançando ao vento (1 draw call, zero alocação por quadro). */
+export function createAnimatedClotheslines(
+  material: T.Material,
+  count = 24,
+): AnimatedClotheslineHandle {
+  const b = new Batch(false);
+  b.box(0, -0.34, 0, 0.05, 0.68, 0.58, chalk);
+  const proto = b.mesh(material);
+  const geo = proto.geometry;
+
+  const mesh = new T.InstancedMesh(geo, material, count);
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+
+  const color = new T.Color();
+  for (let i = 0; i < count; i++) {
+    mesh.setColorAt(i, color.setHex(flags[i % flags.length]!));
+  }
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+  const side = new Int8Array(count);
+  const spanS = new Float32Array(count);
+  const heightY = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    side[i] = i % 2 === 0 ? -1 : 1;
+    spanS[i] = 10 + i * 14.5;
+    heightY[i] = 2.8 + (i % 3) * 1.4;
+  }
+
+  const scratch = new T.Object3D();
+
+  return {
+    mesh,
+    update(timeSec: number, playerS: number) {
+      const lapBase = Math.floor(playerS / 360) * 360;
+      for (let i = 0; i < count; i++) {
+        let s = lapBase + spanS[i]!;
+        if (s < playerS - 12) s += 360;
+        const x = center(s) + side[i]! * 5.45;
+        const y = heightY[i]! - s * SLOPE;
+        scratch.position.set(x, y, -s);
+        scratch.rotation.set(0, 0, Math.sin(timeSec * 4.2 + i * 0.9) * 0.24);
+        scratch.scale.set(1, 0.85 + (i % 3) * 0.18, 1);
+        scratch.updateMatrix();
+        mesh.setMatrixAt(i, scratch.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+    dispose() {
+      geo.dispose();
+    },
+  };
+}
+

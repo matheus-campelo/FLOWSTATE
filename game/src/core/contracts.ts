@@ -198,7 +198,12 @@ export type ObstacleKind =
   | 'surfer'
   | 'tree'
   | 'slalom_gate'
-  | 'breakable_billboard';
+  | 'breakable_billboard'
+  | 'bounce_awning'
+  | 'zip_cable'
+  | 'halfpipe_wall'
+  | 'wave_tube'
+  | 'ice_patch';
 
 /** Tipos de superfície com resposta física/sonora específica por bioma. */
 export type SurfaceKind =
@@ -578,6 +583,20 @@ export interface RunnerSnapshot {
   readonly elapsedRunSec: number;
   /** Pontuação acumulada de Flow/manobras na corrida. */
   readonly flowScore: number;
+  /** Flow pendente na cadeia aberta de combo antes do cash-in no pouso. */
+  readonly pendingFlow: number;
+  /** Último valor de Flow bancado em um cash-in limpo. */
+  readonly lastCashInFlow: number;
+  /** Nome da última manobra/elo executado na cadeia atual. */
+  readonly lastTrickName: string;
+  /** `true` enquanto um QTE cinético não-letal está ativo. */
+  readonly qteActive: boolean;
+  /** Gesto esperado pelo QTE ativo, ou `null` quando inativo. */
+  readonly qtePromptGesture: GestureType | null;
+  /** Tempo restante para responder ao QTE ativo em segundos (s). */
+  readonly qteTimeRemainingSec: number;
+  /** Tempo restante de Overdrive em segundos (s). */
+  readonly overdriveRemainingSec: number;
   /** Tempo restante de invulnerabilidade (pós-transição/revive) em segundos (s). */
   readonly invulnRemainingSec: number;
   /** Lado da parede durante wall-run ativo, ou `null` quando fora de wall-run. */
@@ -619,6 +638,13 @@ export function createInitialRunnerSnapshot(
     activeTransitionId: null,
     elapsedRunSec: 0,
     flowScore: 0,
+    pendingFlow: 0,
+    lastCashInFlow: 0,
+    lastTrickName: '',
+    qteActive: false,
+    qtePromptGesture: null,
+    qteTimeRemainingSec: 0,
+    overdriveRemainingSec: 0,
     invulnRemainingSec: 0,
     wallRunSide: null,
   };
@@ -885,6 +911,53 @@ export interface GameEventMap {
     readonly previousTier: PerformanceTier;
     readonly newTier: PerformanceTier;
     readonly reason: 'downgrade' | 'upgrade' | 'manual';
+  };
+  'combo:trick': {
+    readonly trickName: string;
+    readonly isLink: boolean;
+    readonly basePoints: number;
+    readonly onBeat: boolean;
+    readonly chainCount: number;
+    readonly pendingFlow: number;
+    readonly styleRank: StyleRank;
+    readonly multiplier: number;
+  };
+  'combo:cash_in': {
+    readonly bankedFlow: number;
+    readonly pendingFlow: number;
+    readonly multiplier: number;
+    readonly styleRank: StyleRank;
+    readonly chainCount: number;
+    readonly totalFlowScore: number;
+  };
+  'combo:bail': {
+    readonly lostPendingFlow: number;
+    readonly preservedFlowScore: number;
+    readonly chainCount: number;
+    readonly reason: 'stumble' | 'bad_landing' | 'timeout';
+  };
+  'qte:start': {
+    readonly qteId: string;
+    readonly kind: 'setpiece' | 'transition' | 'shortcut';
+    readonly promptGesture: GestureType;
+    readonly label: string;
+    readonly durationSec: number;
+    readonly timeScale: number;
+  };
+  'qte:resolve': {
+    readonly qteId: string;
+    readonly outcome: 'hit' | 'missed' | 'timeout';
+    readonly promptGesture: GestureType;
+    readonly bonusFlow: number;
+    readonly hitStopSec: number;
+    readonly trickName: string;
+  };
+  'overdrive:start': {
+    readonly durationSec: number;
+    readonly speedBonusMps: number;
+  };
+  'overdrive:end': {
+    readonly totalDurationSec: number;
   };
 }
 

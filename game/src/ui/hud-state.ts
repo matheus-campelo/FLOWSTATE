@@ -1,24 +1,16 @@
 /**
- * FLOWSTATE — Estado puro da UI, formatadores, dirty-checking e sync zero-GC de chunks.
+ * FLOWSTATE — Estado puro da UI, formatadores, dirty-checking e bitsets Uint32Array.
  *
  * Sem dependências de DOM, Three.js ou Capacitor (totalmente testável em Node/Vitest).
  */
 
 import type {
   DeathCause,
+  GestureType,
   PerfMetricsSnapshot,
   PerformanceTier,
   RunnerSnapshot,
 } from '../core/contracts';
-import type { ActiveChunkEntry } from '../core/hfsm';
-import type { ActiveChunkView } from '../render/world-renderer';
-import type { ActiveChunkSlot } from '../track/chunk-streamer';
-
-/** Callback zero-GC para consultar se o coletável `(instanceId, index)` já foi coletado. */
-export type CollectibleCollectedChecker = (
-  instanceId: number,
-  collectibleIndex: number,
-) => boolean;
 
 /** Estados principais de tela da UI. */
 export type UiScreenState = 'title' | 'playing' | 'paused' | 'gameover';
@@ -27,7 +19,15 @@ export type UiScreenState = 'title' | 'playing' | 'paused' | 'gameover';
 export type QualitySelection = 'auto' | PerformanceTier;
 
 /** Selos transitórios curtos de ação no HUD. */
-export type UiEventBadgeKind = 'vault' | 'wall_run' | 'near_miss' | 'district';
+export type UiEventBadgeKind =
+  | 'vault'
+  | 'wall_run'
+  | 'near_miss'
+  | 'cash_in'
+  | 'bail'
+  | 'on_beat'
+  | 'qte'
+  | 'overdrive';
 
 /** Intervalo mínimo de render em estados ociosos (menu/pausa/resultado) = ~30 fps. */
 export const IDLE_RENDER_INTERVAL_MS = 1000 / 30;
@@ -44,12 +44,12 @@ export const QUALITY_SELECTION_OPTIONS: readonly QualitySelection[] = [
 
 /** Rótulos curtos em PT-BR para os presets de qualidade. */
 export const QUALITY_SELECTION_LABELS: Readonly<Record<QualitySelection, string>> = {
-  auto: 'AUTO',
-  ultra: 'ULTRA',
-  high: 'ALTA',
-  medium: 'MÉDIA',
-  low: 'BAIXA',
-  minimal: 'MÍNIMA',
+  auto: 'Automática',
+  ultra: 'Ultra',
+  high: 'Alta',
+  medium: 'Média',
+  low: 'Baixa',
+  minimal: 'Mínima',
 } as const;
 
 /**
@@ -135,6 +135,30 @@ export class UiStateMachine {
 }
 
 // ============================================================================
+// Bitset Uint32Array(4) zero-GC para >= 32 coletáveis/perigos sem wrap 32-bit
+// ============================================================================
+
+export class Bitset128 {
+  readonly words = new Uint32Array(4);
+
+  has(index: number): boolean {
+    if (index < 0 || index >= 128) return false;
+    const word = index >>> 5;
+    return (this.words[word]! & (1 << (index & 31))) !== 0;
+  }
+
+  set(index: number): void {
+    if (index < 0 || index >= 128) return;
+    const word = index >>> 5;
+    this.words[word]! |= 1 << (index & 31);
+  }
+
+  clear(): void {
+    this.words.fill(0);
+  }
+}
+
+// ============================================================================
 // Formatadores puros em PT-BR
 // ============================================================================
 
@@ -154,7 +178,7 @@ export function formatCoins(coins: number): string {
 
 export function formatDistrictLabel(districtIndex: number): string {
   const safe = Number.isFinite(districtIndex) && districtIndex >= 0 ? Math.floor(districtIndex) : 0;
-  return `DISTRITO ${safe + 1}`;
+  return `VOLTA ${safe + 1}`;
 }
 
 export function formatDistrictNumber(districtIndex: number): string {
@@ -167,6 +191,50 @@ export function formatSpeedKmh(speedMps: number): string {
   return `${Math.round(safe * 3.6)} km/h`;
 }
 
+export function formatQuaseRecordMessage(
+  distanceMeters: number,
+  previousBestMeters: number,
+): string {
+  const dist = Number.isFinite(distanceMeters) && distanceMeters > 0 ? Math.floor(distanceMeters) : 0;
+  const best =
+    Number.isFinite(previousBestMeters) && previousBestMeters > 0
+      ? Math.floor(previousBestMeters)
+      : 0;
+  if (dist > best && dist > 0) {
+    return best > 0 ? `NOVO RECORDE! (+${dist - best} m)` : 'NOVO RECORDE!';
+  }
+  if (best > 0) {
+    const gap = Math.max(1, best - dist);
+    return `A ${gap} m do seu recorde!`;
+  }
+  return '';
+}
+
+export function formatQteGesturePrompt(gesture: GestureType | null): {
+  readonly glyph: string;
+  readonly hint: string;
+} {
+  switch (gesture) {
+    case 'swipe_up':
+      return { glyph: '↑', hint: 'DESLIZE PARA CIMA' };
+    case 'swipe_down':
+      return { glyph: '↓', hint: 'DESLIZE PARA BAIXO' };
+    case 'swipe_left':
+      return { glyph: '←', hint: 'DESLIZE À ESQUERDA' };
+    case 'swipe_right':
+      return { glyph: '→', hint: 'DESLIZE À DIREITA' };
+    case 'hold_start':
+      return { glyph: '◉', hint: 'SEGURE' };
+    case 'hold_end':
+      return { glyph: '◎', hint: 'SOLTE AGORA!' };
+    case 'double_tap':
+      return { glyph: '2×', hint: 'TOQUE DUPLO' };
+    case 'tap':
+    default:
+      return { glyph: '●', hint: 'TOQUE!' };
+  }
+}
+
 export interface FormattedDeathSummary {
   readonly reasonPtBr: string;
   readonly tipPtBr: string;
@@ -176,8 +244,8 @@ export interface FormattedDeathSummary {
 export function formatDeathSummary(deathCause: DeathCause | null): FormattedDeathSummary {
   if (deathCause === null) {
     return {
-      reasonPtBr: 'Corrida encerrada inesperadamente.',
-      tipPtBr: 'Toque em DE NOVO para voltar direto para a pista.',
+      reasonPtBr: 'Corrida encerrada.',
+      tipPtBr: 'Toque em REVANCHE / DE NOVO para voltar direto para a pista.',
       codeLabel: 'DESCONHECIDO',
     };
   }
@@ -189,10 +257,8 @@ export function formatDeathSummary(deathCause: DeathCause | null): FormattedDeat
 }
 
 export function formatBenchmarkText(metrics: PerfMetricsSnapshot): string {
-  const heap =
-    metrics.heapUsedMb >= 0 ? `${metrics.heapUsedMb.toFixed(1)} MB` : 'N/D';
-  const cold =
-    metrics.coldStartMs > 0 ? `${Math.round(metrics.coldStartMs)} ms` : 'N/D';
+  const heap = metrics.heapUsedMb >= 0 ? `${metrics.heapUsedMb.toFixed(1)} MB` : 'N/D';
+  const cold = metrics.coldStartMs > 0 ? `${Math.round(metrics.coldStartMs)} ms` : 'N/D';
   const fps = Math.round(metrics.fpsAvg);
   const p95 = metrics.frameMsP95.toFixed(1);
   return (
@@ -224,21 +290,26 @@ export interface DirtyHudFields {
   distanceInt: number;
   bestInt: number;
   coinsInt: number;
+  flowInt: number;
+  pendingFlowInt: number;
   districtIdx: number;
   speedKmh: number;
   isStumbled: boolean;
   styleRank: string;
   comboCount: number;
+  qteActive: boolean;
 }
 
 export interface DirtyHudChangeFlags {
   distanceChanged: boolean;
   bestChanged: boolean;
   coinsChanged: boolean;
+  flowChanged: boolean;
   districtChanged: boolean;
   speedChanged: boolean;
   stumbleChanged: boolean;
   rankChanged: boolean;
+  qteChanged: boolean;
   anyChanged: boolean;
 }
 
@@ -252,21 +323,26 @@ export class DirtyHudTracker {
     distanceInt: -1,
     bestInt: -1,
     coinsInt: -1,
+    flowInt: -1,
+    pendingFlowInt: -1,
     districtIdx: -1,
     speedKmh: -1,
     isStumbled: false,
     styleRank: '',
     comboCount: -1,
+    qteActive: false,
   };
 
   private readonly flags: DirtyHudChangeFlags = {
     distanceChanged: false,
     bestChanged: false,
     coinsChanged: false,
+    flowChanged: false,
     districtChanged: false,
     speedChanged: false,
     stumbleChanged: false,
     rankChanged: false,
+    qteChanged: false,
     anyChanged: false,
   };
 
@@ -276,11 +352,14 @@ export class DirtyHudTracker {
     const dist = Math.max(0, Math.floor(snapshot.distanceMeters));
     const best = Math.max(0, Math.floor(snapshot.bestDistanceMeters));
     const coins = Math.max(0, Math.floor(snapshot.coins));
+    const flow = Math.max(0, Math.floor(snapshot.flowScore));
+    const pending = Math.max(0, Math.floor(snapshot.pendingFlow));
     const district = Math.max(0, Math.floor(snapshot.districtIndex));
     const speed = Math.max(0, Math.round(snapshot.speedMps * 3.6));
     const stumbled = snapshot.isStumbled;
     const rank = snapshot.styleRank;
     const combo = Math.max(0, Math.floor(snapshot.comboCount));
+    const qteActive = snapshot.qteActive;
 
     const first = !this.initialized;
     this.initialized = true;
@@ -289,29 +368,36 @@ export class DirtyHudTracker {
     f.distanceChanged = first || dist !== this.prev.distanceInt;
     f.bestChanged = first || best !== this.prev.bestInt;
     f.coinsChanged = first || coins !== this.prev.coinsInt;
+    f.flowChanged = first || flow !== this.prev.flowInt || pending !== this.prev.pendingFlowInt;
     f.districtChanged = first || district !== this.prev.districtIdx;
     f.speedChanged = first || speed !== this.prev.speedKmh;
     f.stumbleChanged = first || stumbled !== this.prev.isStumbled;
     f.rankChanged =
       first || rank !== this.prev.styleRank || combo !== this.prev.comboCount;
+    f.qteChanged = first || qteActive !== this.prev.qteActive;
 
     f.anyChanged =
       f.distanceChanged ||
       f.bestChanged ||
       f.coinsChanged ||
+      f.flowChanged ||
       f.districtChanged ||
       f.speedChanged ||
       f.stumbleChanged ||
-      f.rankChanged;
+      f.rankChanged ||
+      f.qteChanged;
 
     this.prev.distanceInt = dist;
     this.prev.bestInt = best;
     this.prev.coinsInt = coins;
+    this.prev.flowInt = flow;
+    this.prev.pendingFlowInt = pending;
     this.prev.districtIdx = district;
     this.prev.speedKmh = speed;
     this.prev.isStumbled = stumbled;
     this.prev.styleRank = rank;
     this.prev.comboCount = combo;
+    this.prev.qteActive = qteActive;
 
     return f;
   }
@@ -325,115 +411,13 @@ export class DirtyHudTracker {
     this.prev.distanceInt = -1;
     this.prev.bestInt = -1;
     this.prev.coinsInt = -1;
+    this.prev.flowInt = -1;
+    this.prev.pendingFlowInt = -1;
     this.prev.districtIdx = -1;
     this.prev.speedKmh = -1;
     this.prev.isStumbled = false;
     this.prev.styleRank = '';
     this.prev.comboCount = -1;
-  }
-}
-
-// ============================================================================
-// Buffer pré-alocado para sincronizar ChunkStreamer -> HFSM & WorldRenderer
-// ============================================================================
-
-interface MutableActiveChunkEntry {
-  chunk: ActiveChunkEntry['chunk'];
-  zStartMeters: number;
-  instanceId: number;
-}
-
-interface MutableActiveChunkView {
-  descriptor: ActiveChunkView['descriptor'];
-  startZ: number;
-  collectedMask: number;
-}
-
-/**
- * Converte `readonly ActiveChunkSlot[]` em arrays reutilizáveis de
- * `ActiveChunkEntry` (HFSM) e `ActiveChunkView` (WorldRenderer) com zero GC
- * (nenhum `.map()`, nenhum `new Set()`, nenhum objeto criado por frame).
- */
-export class ChunkSyncBuffer {
-  private readonly entryPool: MutableActiveChunkEntry[] = [];
-  private readonly viewPool: MutableActiveChunkView[] = [];
-  private readonly activeEntries: MutableActiveChunkEntry[] = [];
-  private readonly activeViews: MutableActiveChunkView[] = [];
-  private readonly capacity: number;
-
-  constructor(maxSlots: number, placeholderChunk: ActiveChunkEntry['chunk']) {
-    this.capacity = Math.max(1, maxSlots);
-    for (let i = 0; i < this.capacity; i += 1) {
-      this.entryPool.push({
-        chunk: placeholderChunk,
-        zStartMeters: 0,
-        instanceId: 0,
-      });
-      this.viewPool.push({
-        descriptor: placeholderChunk,
-        startZ: 0,
-        collectedMask: 0,
-      });
-    }
-  }
-
-  /**
-   * Atualiza os buffers in-place a partir dos slots ativos do streamer e
-   * opcionalmente calcula `collectedMask` usando o checker por instância da HFSM.
-   */
-  sync(
-    slots: readonly ActiveChunkSlot[],
-    isCollectibleCollected?: CollectibleCollectedChecker,
-  ): number {
-    let count = 0;
-    const limit = Math.min(slots.length, this.capacity);
-
-    for (let i = 0; i < limit; i += 1) {
-      const slot = slots[i];
-      if (slot === undefined || !slot.active) {
-        continue;
-      }
-
-      const entry = this.entryPool[count];
-      const view = this.viewPool[count];
-      if (entry === undefined || view === undefined) {
-        break;
-      }
-
-      entry.chunk = slot.descriptor;
-      entry.zStartMeters = slot.zStartMeters;
-      entry.instanceId = slot.instanceId;
-
-      view.descriptor = slot.descriptor;
-      view.startZ = slot.zStartMeters;
-
-      let mask = 0;
-      if (isCollectibleCollected !== undefined) {
-        const collectibles = slot.descriptor.collectibles;
-        const maxBits = Math.min(31, collectibles.length);
-        for (let c = 0; c < maxBits; c += 1) {
-          if (isCollectibleCollected(slot.instanceId, c)) {
-            mask |= 1 << c;
-          }
-        }
-      }
-      view.collectedMask = mask;
-
-      this.activeEntries[count] = entry;
-      this.activeViews[count] = view;
-      count += 1;
-    }
-
-    this.activeEntries.length = count;
-    this.activeViews.length = count;
-    return count;
-  }
-
-  getEntries(): readonly ActiveChunkEntry[] {
-    return this.activeEntries;
-  }
-
-  getViews(): readonly ActiveChunkView[] {
-    return this.activeViews;
+    this.prev.qteActive = false;
   }
 }

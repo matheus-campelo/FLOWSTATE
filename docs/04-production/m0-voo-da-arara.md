@@ -1,8 +1,27 @@
 # FLOWSTATE · Voo da Arara
 
-[Abrir a apresentação com o mapa e as três cenas (PDF)](referencias/FLOWSTATE-Voo-da-Arara.pdf) · [Consultar a proposta técnica](../03-architecture/adr/0002-parkour-rotas-e-disputa.md)
+[Abrir a apresentação com o mapa e as três cenas (PDF)](referencias/FLOWSTATE-Voo-da-Arara.pdf) · [Consultar a proposta técnica](../03-architecture/adr/0002-parkour-rotas-e-disputa.md) · [Barra de qualidade](barra-de-qualidade.md)
 
-## Versão jogável de 29/12/2026
+## Fechamento técnico M0 (base unificada — 31/12/2026)
+
+O fork legado de três faixas (`?classic=1` / `WorldRenderer` / `GameApp`) foi aposentado; a entrada única (`game/src/main.ts` → `playArara`) roda sobre o motor contínuo unificado (**`AraraCourse` + `AraraRace` + `AraraScene` + `RacePipeline`**), convergindo com os contratos agnósticos de engine (`ComboChain`, `KineticQte`, `FloatingOrigin`, `EventBus`, `DeathCause` PT-BR e bitsets `Uint32Array(4)` de 128 bits).
+
+- **Correções de hitbox e agência:** todas as 7 falhas de colisão foram calibradas para *player-favorable* (`hurdle` recuado `-0,14/-0,12 m`, `tank` circular real com anel externo *soft stumble*, `vault` ativo em `dz ∈ [-1,45; -0,35]`, `pipe` com postes laterais sólidos e vão inferior `1,25 m`, `bounce_awning` elástico, entrada contínua no mural `[58, 76]` e saída `[75, 84]` com estêncil alvo, zero sobreposição lateral e deflexão suave); rampas `178,7 m` e `280,8 m` agora exigem salto manual; detector `AraraInput` sem wipe de 105 ms.
+- **Playground cinético, QTE não-letal & HUD HQ:** cadeia aberta de combos (`Speed Vault`, `Wall-Run`, `Wall-Kick`, `Giro 360°`, `Toldo Elástico`, `Corrimão`, `Tirolesa`, `Dive Slide`, `ON BEAT +25%`, multiplicador `D → S+` `1×–8×`) com *cash-in* no pouso limpo e quebra apenas de `pendingFlow` no tropeço; QTEs cinéticos não-letais (`train_pass`, `mural_exit`, `abyss_leap`, `shortcut_overtake`) com `timeScale` aplicado em `Athlete.step()` e arco regressivo no HUD; pôster com `"Quase"` PB, `DeathCause` PT-BR, toggle `steppedAnimation15Fps`, retry em `< 1 s` com invariância de memória (`110` geometrias / `17` texturas) e paridade completa de `window.__FLOWSTATE_DEBUG__`.
+- **Cenário vivo, abismo & VFX zero-GC:** abismo central aberto (`ABYSS_LEFT = 0,5`, `ABYSS_RIGHT = 2,2`) revelando viaduto e trem abaixo, densidade interativa `≤ 25 m`, `64` pistas procedurais pós-volta 0, rival persistente > `378 m`, revoada de araras (`1 DC`), bondinho (`1 DC`), varais (`1 DC`), speed-lines (`1 DC`), rastro de tinta (`1 DC`), toldos elásticos (`1 DC`), coletáveis instanciados (`2 DC`), e correção da alça/cintura no `AraraAthlete` (`<= 8.000` tris).
+
+### Métricas verificadas em proxy headless (31/12/2026)
+
+| Verificação | Resultado medido | Orçamento / Contrato |
+|---|---|---|
+| `typecheck` + `lint` + `vitest` + `test:solvability` | 17 arquivos / 110 testes + 10.000 voltas contínuas + 10.000 chunks | `0` erros |
+| `vite build` + `verify-bundle-budget.mjs` | **1,866 MB** (11 arquivos) | `<= 100 MB` alvo |
+| `visual-qa.mjs` (SwiftShader `390×844`) | **58–92 DC** (81 DC steady), **42.612–56.592 tris**, cold start **~1,6–2,9 s**, `0` erros | `<= 150 DC`, `<= 100.000 tris`, `<= 5 s` |
+| `visual-qa.mjs --timing --native-gl` (GPU desktop proxy) | `high`: **98,3–108,1 fps**, **14,0–21,1 ms p95** (vs `27,8 ms` antes), **94 DC**, **56.886 tris** (`medium` `13,9 ms`, `low` `7,1 ms`, `minimal` `7,1 ms`) | `<= 16,7 ms p95`, `<= 150 DC` |
+
+> **Gate físico pendente (`PENDING PHYSICAL DEVICE`):** conforme `barra-de-qualidade.md` regra 4, resultados de SwiftShader e GPU desktop `--native-gl` são diagnósticos proxy e **não** comprovam 60 FPS reais em celular. Permanecem explicitamente pendentes antes de abrir o M1: medição em **Galaxy A54 / iPhone 12** reais (`p95 <= 16,7 ms`, soak térmico 15–30 min) e rodada com **5 jogadores humanos** (`>= 3/5` entendem em 5 s, morte justa e pedido de "de novo").
+
+## Versão anterior de 29/12/2026 (referência histórica)
 
 [Decisões de iluminação](../03-architecture/adr/0003-iluminacao-pbr.md) · [Tela inicial](referencias/ui_abertura.png) · [Pista clássica com PBR](referencias/env_classico-pbr.png) · [Vídeo com a iluminação anterior](referencias/voo-da-arara.mp4)
 

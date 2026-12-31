@@ -2,29 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEATH_CAUSE_MESSAGES,
-  DEFAULT_CONTROL_CONFIG,
-  FIXED_TIMESTEP_SEC,
   createInitialPerfMetricsSnapshot,
   createInitialRunnerSnapshot,
-  createLocalBestStore,
-  DifficultyCurve,
-  EventBus,
-  FloatingOrigin,
-  InputBuffer,
-  RunnerHfsm,
   type DeathCause,
   type DeathCauseCode,
   type ObstacleKind,
-} from '../core';
+} from '../core/contracts';
+import { QTE_PRESETS } from '../core/kinetic-qte';
+import { courseAt } from '../modes/parkour/arara-course';
+import { AraraRace } from '../modes/parkour/arara-race';
 import {
-  PARKOUR_BREATHER_CHUNK,
-  PARKOUR_CHUNKS,
-  PARKOUR_PORTAL_CHUNK,
-  PARKOUR_PROFILE,
-} from '../modes/parkour';
-import { ChunkStreamer } from '../track';
-import {
-  ChunkSyncBuffer,
+  Bitset128,
   DirtyHudTracker,
   IDLE_RENDER_INTERVAL_MS,
   UiStateMachine,
@@ -35,12 +23,14 @@ import {
   formatDistanceValue,
   formatDistrictLabel,
   formatDistrictNumber,
+  formatQteGesturePrompt,
+  formatQuaseRecordMessage,
   formatSpeedKmh,
   shouldRenderFrameForState,
 } from './hud-state';
 
 describe('UI formatting helpers', () => {
-  it('formats distance, coins, district and speed cleanly', () => {
+  it('formats distance, coins, lap/district, speed, QTE prompt and Quase PB comparison cleanly', () => {
     expect(formatDistanceValue(0)).toBe('0');
     expect(formatDistanceValue(-12.5)).toBe('0');
     expect(formatDistanceValue(148.9)).toBe('148');
@@ -50,14 +40,32 @@ describe('UI formatting helpers', () => {
     expect(formatCoins(-3)).toBe('0');
     expect(formatCoins(27.8)).toBe('27');
 
-    expect(formatDistrictLabel(0)).toBe('DISTRITO 1');
-    expect(formatDistrictLabel(2)).toBe('DISTRITO 3');
+    expect(formatDistrictLabel(0)).toBe('VOLTA 1');
+    expect(formatDistrictLabel(2)).toBe('VOLTA 3');
     expect(formatDistrictNumber(0)).toBe('1');
     expect(formatDistrictNumber(4)).toBe('5');
 
     expect(formatSpeedKmh(14)).toBe('50 km/h');
     expect(formatSpeedKmh(20)).toBe('72 km/h');
     expect(formatSpeedKmh(-1)).toBe('0 km/h');
+
+    expect(formatQuaseRecordMessage(245, 260)).toBe('A 15 m do seu recorde!');
+    expect(formatQuaseRecordMessage(290, 260)).toBe('NOVO RECORDE! (+30 m)');
+    expect(formatQuaseRecordMessage(120, 0)).toBe('NOVO RECORDE!');
+    expect(formatQuaseRecordMessage(0, 0)).toBe('');
+
+    expect(formatQteGesturePrompt('swipe_up')).toEqual({
+      glyph: '↑',
+      hint: 'DESLIZE PARA CIMA',
+    });
+    expect(formatQteGesturePrompt('hold_end')).toEqual({
+      glyph: '◎',
+      hint: 'SOLTE AGORA!',
+    });
+    expect(formatQteGesturePrompt('tap')).toEqual({
+      glyph: '●',
+      hint: 'TOQUE!',
+    });
   });
 
   it('formats fair-death summaries using PT-BR DeathCause fields', () => {
@@ -83,7 +91,7 @@ describe('UI formatting helpers', () => {
         reasonPtBr: msg.reasonPtBr,
         tipPtBr: msg.tipPtBr,
         obstacleKind,
-        chunkId: 'pk_test_01',
+        chunkId: 'arara_lap_0',
         distanceMeters: 215,
         secondsSinceTransition: -1,
       };
@@ -152,7 +160,6 @@ describe('UiStateMachine & idle 30 fps render budget', () => {
     expect(sm.getState()).toBe('gameover');
     expect(sm.isSettingsOpen()).toBe(false);
 
-    // Pause should be ignored on gameover screen.
     sm.togglePause();
     expect(sm.getState()).toBe('gameover');
 
@@ -176,7 +183,7 @@ describe('UiStateMachine & idle 30 fps render budget', () => {
   });
 });
 
-describe('DirtyHudTracker', () => {
+describe('DirtyHudTracker & Bitset128', () => {
   it('only flags updates when integer/string/boolean values actually change', () => {
     const tracker = new DirtyHudTracker();
     const snap = createInitialRunnerSnapshot(100, true);
@@ -186,13 +193,11 @@ describe('DirtyHudTracker', () => {
     expect(first.distanceChanged).toBe(true);
     expect(first.bestChanged).toBe(true);
 
-    // Sub-meter fractional change should NOT trigger DOM thrashing.
     snap.distanceMeters = 0.42;
     const second = tracker.evaluate(snap);
     expect(second.anyChanged).toBe(false);
     expect(second.distanceChanged).toBe(false);
 
-    // Crossing 1 m flags only distance.
     snap.distanceMeters = 1.05;
     const third = tracker.evaluate(snap);
     expect(third.anyChanged).toBe(true);
@@ -200,195 +205,111 @@ describe('DirtyHudTracker', () => {
     expect(third.coinsChanged).toBe(false);
     expect(third.stumbleChanged).toBe(false);
 
-    // Stumble toggle flags only stumble.
     snap.isStumbled = true;
     const fourth = tracker.evaluate(snap);
     expect(fourth.anyChanged).toBe(true);
     expect(fourth.stumbleChanged).toBe(true);
     expect(fourth.distanceChanged).toBe(false);
 
-    // Coins + rank change.
     snap.coins = 3;
     snap.comboCount = 3;
     snap.styleRank = 'C';
+    snap.pendingFlow = 150;
+    snap.qteActive = true;
     const fifth = tracker.evaluate(snap);
     expect(fifth.coinsChanged).toBe(true);
     expect(fifth.rankChanged).toBe(true);
+    expect(fifth.flowChanged).toBe(true);
+    expect(fifth.qteChanged).toBe(true);
     expect(fifth.stumbleChanged).toBe(false);
 
     tracker.reset();
     const afterReset = tracker.evaluate(snap);
     expect(afterReset.anyChanged).toBe(true);
   });
+
+  it('supports >= 32 items without 32-bit bitmask wrap via Uint32Array(4)', () => {
+    const bits = new Bitset128();
+    bits.set(3);
+    bits.set(35);
+    bits.set(97);
+    expect(bits.has(3)).toBe(true);
+    expect(bits.has(35)).toBe(true);
+    expect(bits.has(97)).toBe(true);
+    expect(bits.has(34)).toBe(false);
+    expect(bits.has(67)).toBe(false);
+
+    bits.clear();
+    expect(bits.has(3)).toBe(false);
+    expect(bits.has(35)).toBe(false);
+    expect(bits.has(97)).toBe(false);
+  });
 });
 
-describe('Headless simulation integration (ChunkStreamer + RunnerHfsm + ChunkSyncBuffer)', () => {
-  it('runs 2400 fixed-step frames (40s) with portal trigger and zero-GC buffer reuse', () => {
-    const eventBus = new EventBus();
-    const inputBuffer = new InputBuffer({
-      bufferWindowSec: PARKOUR_PROFILE.inputBufferSec,
-      coyoteWindowSec: PARKOUR_PROFILE.coyoteTimeSec,
-      controlConfig: DEFAULT_CONTROL_CONFIG,
-    });
-    const floatingOrigin = new FloatingOrigin();
-    const difficultyCurve = new DifficultyCurve();
-    const bestStore = createLocalBestStore(null);
+describe('Unified AraraRace HUD & QTE integration', () => {
+  it('propagates combo cash-in, QTE prompt state, DeathCause PT-BR and zero-alloc reset into RunnerSnapshot', () => {
+    const race = new AraraRace(42, true);
+    const ui = new UiStateMachine();
+    const tracker = new DirtyHudTracker();
+    const snapRef = race.player.getSnapshot();
 
-    const hfsm = new RunnerHfsm({
-      profile: PARKOUR_PROFILE,
-      eventBus,
-      inputBuffer,
-      floatingOrigin,
-      difficultyCurve,
-      controlConfig: DEFAULT_CONTROL_CONFIG,
-      bestStore,
-    });
+    ui.startRun();
+    race.player.qte.trigger(QTE_PRESETS.mural_exit);
+    race.step();
 
-    const streamer = new ChunkStreamer({
-      seed: 1337,
-      profile: PARKOUR_PROFILE,
-      chunks: PARKOUR_CHUNKS,
-      portalChunk: PARKOUR_PORTAL_CHUNK,
-      breatherChunk: PARKOUR_BREATHER_CHUNK,
-      maxActiveSlots: 12,
-    });
+    expect(race.player.getSnapshot()).toBe(snapRef);
+    expect(snapRef.qteActive).toBe(true);
+    expect(snapRef.qtePromptGesture).toBe('swipe_up');
+    expect(tracker.evaluate(snapRef).qteChanged).toBe(true);
 
-    const sync = new ChunkSyncBuffer(12, PARKOUR_BREATHER_CHUNK);
-    let portalEvents = 0;
-    eventBus.on('track:district_portal', () => {
-      portalEvents += 1;
-      streamer.requestDistrictPortal(
-        Math.max(PARKOUR_PROFILE.baseSpeedMps, hfsm.getSnapshot().speedMps),
-      );
-    });
+    // Resolve QTE with hit -> extends open combo chain!
+    expect(race.player.submitQteGesture('swipe_up')).toBe(true);
+    race.step();
+    expect(snapRef.qteActive).toBe(false);
+    expect(snapRef.pendingFlow).toBeGreaterThan(0);
 
-    hfsm.startRun(1337);
-    const entriesRef = sync.getEntries();
-    const viewsRef = sync.getViews();
-
-    // Keep player invulnerable during headless stress soak so we verify the full 40s sawtooth cycle.
-    hfsm.blackboard.invulnRemainingSec = 60;
-
-    const isCollectibleCollected = (instanceId: number, collectibleIndex: number): boolean =>
-      hfsm.isCollectibleCollected(instanceId, collectibleIndex);
-
-    let totalRebases = 0;
-    for (let frame = 0; frame < 2400; frame += 1) {
-      if (frame % 90 === 30) {
-        inputBuffer.push('swipe_up', frame * FIXED_TIMESTEP_SEC, 0.5, 0.8);
-      } else if (frame % 120 === 60) {
-        inputBuffer.push('swipe_left', frame * FIXED_TIMESTEP_SEC, 0.5, 0.8);
-      } else if (frame % 120 === 100) {
-        inputBuffer.push('swipe_right', frame * FIXED_TIMESTEP_SEC, 0.5, 0.8);
+    // Steer through the first lap safely up to > 150 m and verify zero-alloc snapshot identity
+    for (let i = 0; i < 700 && !race.player.cause; i++) {
+      const s = race.player.local;
+      const course = courseAt(race.seed, race.player.lap);
+      let target = s > 50 && s < 105 ? -1.98 : s > 160 && s < 186 ? 2.6 : 0;
+      for (let hIdx = 0; hIdx < course.hazards.length; hIdx++) {
+        const h = course.hazards[hIdx]!;
+        const ahead = h.s - s;
+        if (ahead > 0 && ahead < 8 && (h.kind === 'tank' || h.kind === 'hurdle' || h.kind === 'pipe')) {
+          if (target >= h.left - 0.5 && target <= h.right + 0.5) {
+            target = h.left > -1 ? -1.8 : 1.8;
+          }
+        }
       }
-
-      if (hfsm.getSnapshot().locomotion === 'dead') {
-        hfsm.revive(4.0);
+      race.player.controls.target = target;
+      if ((s >= 177 && s <= 178.9) || (s >= 130 && s <= 131.5)) {
+        if (race.player.grounded) race.player.controls.action = 'jump';
+      } else if (s >= 75 && s <= 76 && !race.player.slide) {
+        race.player.controls.action = 'slide';
       }
-
-      sync.sync(streamer.getSlots(), undefined);
-      hfsm.step(FIXED_TIMESTEP_SEC, sync.getEntries());
-
-      const shift = hfsm.getLastOriginShiftMeters();
-      if (shift > 0) {
-        totalRebases += 1;
-        streamer.shiftOrigin(shift);
-      }
-
-      streamer.update(
-        hfsm.blackboard.worldZ,
-        Math.max(PARKOUR_PROFILE.baseSpeedMps, hfsm.blackboard.speedMps),
-        hfsm.getDifficultyState().difficultyBand,
-      );
-
-      sync.sync(streamer.getSlots(), isCollectibleCollected);
-
-      // Verify zero-GC array identity is preserved across every frame.
-      expect(sync.getEntries()).toBe(entriesRef);
-      expect(sync.getViews()).toBe(viewsRef);
+      race.step();
     }
 
-    const finalSnap = hfsm.getSnapshot();
-    expect(finalSnap.distanceMeters).toBeGreaterThan(500);
-    expect(portalEvents).toBeGreaterThanOrEqual(1);
-    expect(finalSnap.districtIndex).toBeGreaterThanOrEqual(1);
-    expect(streamer.getActiveCount()).toBeGreaterThan(0);
-    expect(totalRebases).toBeGreaterThanOrEqual(0);
-  });
+    expect(race.player.distance).toBeGreaterThan(150);
+    expect(race.player.getSnapshot()).toBe(snapRef);
 
-  it('triggers fair-death flow and computes new record state cleanly', () => {
-    const bestStore = createLocalBestStore(null);
-    bestStore.setBest(50);
-    const eventBus = new EventBus();
-    const hfsm = new RunnerHfsm({
-      profile: PARKOUR_PROFILE,
-      eventBus,
-      bestStore,
-    });
-    const ui = new UiStateMachine();
-
-    let runEndedPayload: { distanceMeters: number; deathCause: DeathCause | null } | null = null;
-    eventBus.on('run:end', (ev) => {
-      runEndedPayload = {
-        distanceMeters: ev.distanceMeters,
-        deathCause: ev.deathCause,
-      };
-      ui.enterGameOver();
-    });
-
-    const previousBest = hfsm.bestStore.getBest();
-    hfsm.startRun(42);
-    ui.startRun();
-    hfsm.blackboard.distanceMeters = 123.4;
-    hfsm.triggerDeath('overhead_collision', 'high_beam', 'pk_high_01');
-
+    // Trigger fair death and check Quase + PT-BR summary
+    const prevBest = 250;
+    race.player.die('Desvie do reservatório');
+    ui.enterGameOver();
     expect(ui.getState()).toBe('gameover');
-    expect(runEndedPayload).not.toBeNull();
-    expect(runEndedPayload!.distanceMeters).toBeCloseTo(123.4);
-    expect(runEndedPayload!.distanceMeters > previousBest).toBe(true);
-    expect(formatDeathSummary(runEndedPayload!.deathCause).reasonPtBr).toBe(
-      DEATH_CAUSE_MESSAGES.overhead_collision.reasonPtBr,
+    expect(formatDeathSummary(snapRef.deathCause).reasonPtBr).toBe(
+      DEATH_CAUSE_MESSAGES.frontal_collision.reasonPtBr,
     );
-    expect(hfsm.bestStore.getBest()).toBeCloseTo(123.4);
-  });
+    expect(formatQuaseRecordMessage(snapRef.distanceMeters, prevBest)).toMatch(/do seu recorde/);
 
-  it('propagates instanceId and isolates collected bitmasks across repeated chunk descriptors', () => {
-    const sync = new ChunkSyncBuffer(4, PARKOUR_BREATHER_CHUNK);
-    const slots = [
-      {
-        active: true,
-        instanceId: 101,
-        zStartMeters: 0,
-        zEndMeters: PARKOUR_BREATHER_CHUNK.lengthMeters,
-        descriptor: PARKOUR_BREATHER_CHUNK,
-      },
-      {
-        active: true,
-        instanceId: 102,
-        zStartMeters: PARKOUR_BREATHER_CHUNK.lengthMeters,
-        zEndMeters: PARKOUR_BREATHER_CHUNK.lengthMeters * 2,
-        descriptor: PARKOUR_BREATHER_CHUNK,
-      },
-    ];
-
-    expect(PARKOUR_BREATHER_CHUNK.collectibles.length).toBeGreaterThan(0);
-
-    // Simulate collecting only coin index 0 on chunk instance 101.
-    sync.sync(slots, (instanceId, collectibleIndex) =>
-      instanceId === 101 && collectibleIndex === 0,
-    );
-
-    const entries = sync.getEntries();
-    const views = sync.getViews();
-
-    expect(entries).toHaveLength(2);
-    expect(entries[0]?.instanceId).toBe(101);
-    expect(entries[1]?.instanceId).toBe(102);
-
-    // Instance 101 has bit 0 set; repeated descriptor instance 102 stays untouched.
-    expect((views[0]?.collectedMask ?? 0) & 1).toBe(1);
-    expect(views[1]?.collectedMask ?? 0).toBe(0);
-    expect(views[0]?.collectedIds).toBeUndefined();
-    expect(views[1]?.collectedIds).toBeUndefined();
+    // Instant in-place retry
+    race.reset(42, true);
+    ui.startRun();
+    expect(race.player.getSnapshot()).toBe(snapRef);
+    expect(snapRef.distanceMeters).toBe(0);
+    expect(snapRef.flowScore).toBe(0);
+    expect(snapRef.deathCause).toBeNull();
   });
 });

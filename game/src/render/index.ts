@@ -1,20 +1,4 @@
 export {
-  URBAN_PALETTE,
-  createCueTexture,
-  type ToonTextureKind,
-} from './toon-material';
-
-export {
-  attachOutlineChild,
-  computeSmoothedNormals,
-  createOutlineMaterial,
-  updateOutlineMaterials,
-  type OutlineMaterialOptions,
-  type OutlineShaderMaterial,
-  type OutlineUniformMap,
-} from './outline-pass';
-
-export {
   AdaptiveQualityController,
   QUALITY_PRESETS,
   getQualityPreset,
@@ -25,12 +9,40 @@ export {
 } from './quality-presets';
 
 export { PerfMonitor } from './perf-monitor';
-
-export { CameraRig, type CameraRigOptions } from './camera-rig';
-
+export { RacePipeline, LIGHTING_PRESETS, pixelRatio } from './race-pipeline';
+export { SurfaceMaps, Finish, finishGeometry, contactShadow } from './surface-maps';
+export { AraraScene, type AraraSceneInfo, type DebugPose } from './arara-scene';
 export {
-  WorldRenderer,
-  type ActiveChunkView,
-  type DebugSceneInfo,
-  type WorldRendererOptions,
-} from './world-renderer';
+  SkateScenery,
+  SKATE_PALETTE,
+  type SkateSegmentData,
+  type SkatePlatformData,
+  type SkateRailData,
+  type SkateRampData,
+  type SkateHazardData,
+  type SkateCollectibleData,
+} from './skate-scenery';
+export {
+  SurfScenery,
+  SURF_PALETTE,
+  type SurfSegmentData,
+  type SurfWaterChannelData,
+  type SurfWaveFaceData,
+  type SurfWaveTubeData,
+  type SurfKickerData,
+  type SurfHazardData,
+  type SurfShortcutMarkerData,
+  type SurfCollectibleData,
+} from './surf-scenery';
+export {
+  SnowboardScenery,
+  SNOWBOARD_PALETTE,
+  type SnowboardSegmentData,
+  type SnowboardSlopeData,
+  type SnowboardSurfaceZoneData,
+  type SnowboardKickerData,
+  type SnowboardRailData,
+  type SnowboardHazardData,
+  type SnowboardShortcutMarkerData,
+  type SnowboardCollectibleData,
+} from './snowboard-scenery';
