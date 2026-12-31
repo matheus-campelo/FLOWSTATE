@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · Direção e ações verticais da issue #4 — 2026-12-31
+
+O objetivo era dirigir com um polegar sem perder puxadas deliberadas. Na base `96c17e6`, o flick mudava a âncora usada pelo filtro de Y. A [bateria de replays](docs/04-production/m0-intencao.md) reproduziu ações verticais em 152/200 trajetos laterais e 40/200 divergências nos gestos deliberados. A separação das direções, o ganho progressivo de X, o rearmamento e a correção de cancelamento reduziram os dois contadores a zero nos mesmos casos. O teste físico continua pendente. Matheus autorizou o M0b isolado após estabilizar os controles, mantendo os marcos seguintes congelados.
+
+Verificação local em 31/12/2026, Windows, Node 22.23.5, npm 11.6.4. Antes, 149 testes e 31 na seleção de solvabilidade, 2.167.295 bytes e 24 capturas SwiftShader sem erros. Depois, typecheck, lint, 170 testes em 26 arquivos, 31 na seleção, build e orçamento passaram, com 2.167.512 bytes e o aviso do Vite sobre Three.js. O QA do Chromium com `--native-gl` em 390 × 844 passou nas 24 capturas, sem erros de execução. Os dois backends são diagnósticos de PC. Nenhuma medição física ou nota.
+
 ## Integração do roteiro v0.5 e continuidade no Codex — 2026-12-31
 
 O PR #5 definiu a prioridade dos controles e o experimento M0b. A integração concilia esses critérios com o código e as evidências já existentes de M1 e M2. README, ROADMAP e GDD distinguem implementação experimental de aprovação de marco. O HANDOFF e o prompt de continuidade orientam a próxima sessão a partir da `main`, com a issue #4 como primeira tarefa.

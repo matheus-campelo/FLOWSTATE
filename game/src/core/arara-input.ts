@@ -5,28 +5,31 @@ import { DEFAULT_CONTROL_CONFIG } from './contracts';
 const HOLD_THRESHOLD_MS = DEFAULT_CONTROL_CONFIG.holdThresholdSec * 1000;
 const TAP_MAX_TRAVEL_PX = 16;
 const TAP_MAX_DURATION_MS = 240;
-const STATIONARY_REANCHOR_MS = 220;
+const REARM_MS = 120;
+const VERTICAL_SLOPE = 0.55;
+const LATERAL_LIMIT = EDGE - 0.35;
+
+// Abaixo de 1% da largura, o dedo pode tremer sem tirar o atleta da linha.
+// A curva se une ao ganho original com a mesma inclinação a partir de 17,5%.
+function lateralOffset(dx: number, width: number): number {
+  const travel = Math.abs(dx) / width;
+  if (travel <= 0.01) return 0;
+  const fine = Math.max(0, 1 - (travel - 0.01) / 0.165);
+  return Math.sign(dx) * 12 * (travel - (0.01 + 0.6 * (travel - 0.01)) * fine * fine);
+}
 
 /**
- * Controle one-handed em retrato:
- * - Direção horizontal contínua relativa por arraste de um polegar.
- * - Detecção de swipe vertical/diagonal sem reset de âncora em 105 ms (não engole swipes lentos).
- * - Compensação anti-jitter vertical (23–48 px) durante curva horizontal contínua.
- * - Suporte completo a `swipe_up`, `swipe_down`, `swipe_left`, `swipe_right`, `tap`,
- *   `hold_start` e `hold_end`.
+ * Um polegar controla X continuamente. Cada puxada vertical mede seu próprio
+ * trecho do gesto, sem reutilizar a origem do flick nem a do arraste lateral.
  */
 export class AraraInput {
   private id = -1;
   private origin = 0;
-  private y = 0;
-  private swipeAnchorX = 0;
+  private originY = 0;
   private downTime = 0;
   private lastX = 0;
   private lastY = 0;
   private anchor = 0;
-  private last = 0;
-  private lastHorizontalAt = 0;
-  private armed = true;
   private width = 1;
   private left = false;
   private right = false;
@@ -34,28 +37,31 @@ export class AraraInput {
   private firedVertical = false;
   private firedHorizontal = false;
   private holding = false;
-  private vertDir: -1 | 0 | 1 = 0;
+  private travelX = 0;
+  private pullUp = 0;
+  private pullDown = 0;
+  private scoreUp = 0;
+  private scoreDown = 0;
+  private lastPullAt = 0;
+  private lockedDirection = 0;
 
   down(id: number, x: number, y: number, width: number, time: number, at: number): boolean {
     if (this.id !== -1) return false;
     this.id = id;
-    this.origin = x;
-    this.swipeAnchorX = x;
-    this.downTime = time;
-    this.lastX = x;
-    this.lastY = y;
+    this.origin = this.travelX = this.lastX = x;
+    this.originY = this.lastY = y;
+    this.downTime = this.lastPullAt = time;
     this.anchor = at;
-    this.y = y;
     this.width = Math.max(1, width);
-    this.last = time;
-    this.lastHorizontalAt = time;
-    this.armed = true;
     this.movedDist = 0;
-    this.firedVertical = false;
-    this.firedHorizontal = false;
-    this.holding = false;
-    this.vertDir = 0;
+    this.firedVertical = this.firedHorizontal = this.holding = false;
+    this.lockedDirection = 0;
+    this.clearPulls();
     return true;
+  }
+
+  private clearPulls(): void {
+    this.pullUp = this.pullDown = this.scoreUp = this.scoreDown = 0;
   }
 
   /** Avalia transição de `hold_start` mesmo sem novos eventos `pointermove`. */
@@ -78,89 +84,62 @@ export class AraraInput {
   move(id: number, x: number, y: number, time: number, c: Steering): void {
     if (id !== this.id) return;
 
-    const stepDx = x - this.lastX;
-    const stepDy = y - this.lastY;
-    this.movedDist += Math.hypot(stepDx, stepDy);
+    const dx = x - this.origin;
+    const dy = y - this.originY;
+    const stepY = y - this.lastY;
+    const stepX = x - this.lastX;
+    this.movedDist = Math.max(this.movedDist, Math.hypot(dx, dy));
     this.lastX = x;
     this.lastY = y;
 
-    c.target = clamp(
-      this.anchor + ((x - this.origin) * 12) / this.width,
-      -EDGE + 0.35,
-      EDGE - 0.35,
-    );
+    if (stepX !== 0) {
+      const offset = lateralOffset(dx, this.width);
+      const target = this.anchor + offset;
+      c.target = clamp(target, -LATERAL_LIMIT, LATERAL_LIMIT);
+      // Se encostou na borda, a correção contrária já vale no próximo pixel.
+      this.anchor += c.target - target;
+    }
+    if (this.movedDist < TAP_MAX_TRAVEL_PX) this.pollHold(time, c);
 
-    if (this.movedDist < TAP_MAX_TRAVEL_PX) {
-      this.pollHold(time, c);
+    // Acompanha o percurso em X com folga para ruído subpixel. Contar a ida
+    // e a volta evita que um zigue-zague se passe por um swipe vertical.
+    const xFiltered = clamp(this.travelX, x - 2, x + 2);
+    const sideways = Math.abs(xFiltered - this.travelX);
+    this.travelX = xFiltered;
+    const cost = VERTICAL_SLOPE * sideways;
+
+    // Duas projeções independentes. Um trecho dominado por X descarta a
+    // deriva em Y. Virar o dedo para cima/baixo começa uma puxada local,
+    // mesmo depois de atravessar a tela e sem reinício periódico por tempo.
+    this.scoreUp = Math.max(0, this.scoreUp - stepY - cost);
+    this.scoreDown = Math.max(0, this.scoreDown + stepY - cost);
+    this.pullUp = this.scoreUp > 0 ? this.pullUp - stepY : 0;
+    this.pullDown = this.scoreDown > 0 ? this.pullDown + stepY : 0;
+
+    if (Math.abs(stepY) > cost) {
+      this.lastPullAt = time;
+    } else if (this.lockedDirection && time - this.lastPullAt >= REARM_MS) {
+      this.lockedDirection = 0;
+      this.clearPulls();
     }
 
-    const baseLimit = clamp(this.width * 0.115, 42, 60);
-    const dxFromAnchor = x - this.swipeAnchorX;
-    const dy = y - this.y;
-
-    // Disparo discreto rápido de swipe_left / swipe_right para flicks aéreos e QTEs.
-    const horizLimit = clamp(this.width * 0.14, 48, 76);
-    if (
-      !this.firedHorizontal &&
-      Math.abs(dxFromAnchor) >= horizLimit &&
-      Math.abs(dy) < Math.abs(dxFromAnchor) * 0.6 &&
-      time - this.lastHorizontalAt <= 140
+    const limit = clamp(this.width * 0.105, 34, 52);
+    const up = this.lockedDirection !== -1 && this.pullUp >= limit && this.scoreUp >= limit * 0.1;
+    const down = this.lockedDirection !== 1 && this.pullDown >= limit && this.scoreDown >= limit * 0.1;
+    if (up || down) {
+      c.action = up ? 'jump' : 'slide';
+      c.gesture = up ? 'swipe_up' : 'swipe_down';
+      this.lockedDirection = up ? -1 : 1;
+      this.firedVertical = true;
+      this.clearPulls();
+    } else if (
+      !this.firedHorizontal && !this.firedVertical &&
+      Math.abs(dx) >= clamp(this.width * 0.14, 48, 76) &&
+      Math.abs(dy) < Math.abs(dx) * 0.4 &&
+      time - this.downTime <= 140
     ) {
-      c.gesture = dxFromAnchor < 0 ? 'swipe_left' : 'swipe_right';
+      c.gesture = dx < 0 ? 'swipe_left' : 'swipe_right';
       this.firedHorizontal = true;
-      this.swipeAnchorX = x;
-      this.lastHorizontalAt = time;
-    } else if (time - this.lastHorizontalAt > 140 && Math.abs(dxFromAnchor) < horizLimit * 0.5) {
-      this.firedHorizontal = false;
-      this.swipeAnchorX = x;
-      this.lastHorizontalAt = time;
-    }
-
-    if (this.armed) {
-      // Se o dedo inverteu a direção vertical significativamente, reancora no ponto de inversão.
-      if (stepDy !== 0 && Math.abs(stepDy) > 2) {
-        const dir: -1 | 1 = stepDy < 0 ? -1 : 1;
-        if (this.vertDir !== 0 && dir !== this.vertDir && Math.abs(dy) < baseLimit * 0.7) {
-          this.y = y - stepDy;
-        }
-        this.vertDir = dir;
-        this.last = time;
-      } else if (Math.abs(stepDx) < 2 && time - this.last > STATIONARY_REANCHOR_MS) {
-        // Só reancora se o dedo ficou realmente parado (nunca apaga swipe diagonal em movimento!).
-        this.y = y;
-        this.swipeAnchorX = x;
-        this.last = time;
-        this.vertDir = 0;
-      }
-
-      const nextDy = y - this.y;
-      // Filtra tremor vertical (23–48 px) quando há grande deslocamento horizontal contínuo.
-      const steerPenalty = Math.max(0, Math.abs(x - this.swipeAnchorX) - 40) * 0.18;
-      const effectiveLimit = Math.min(64, baseLimit + steerPenalty);
-
-      if (Math.abs(nextDy) >= effectiveLimit) {
-        const isUp = nextDy < 0;
-        c.action = isUp ? 'jump' : 'slide';
-        c.gesture = isUp ? 'swipe_up' : 'swipe_down';
-        this.armed = false;
-        this.firedVertical = true;
-        this.last = time;
-        this.y = y;
-        this.swipeAnchorX = x;
-        this.vertDir = 0;
-      }
-    } else {
-      // Enquanto desarmado, acompanha o dedo e só rearma após breve pausa ou mudança clara.
-      if (time - this.last > 105 && Math.abs(stepDy) < 4) {
-        this.armed = true;
-        this.last = time;
-        this.y = y;
-        this.swipeAnchorX = x;
-        this.vertDir = 0;
-      } else {
-        if (Math.abs(stepDy) > 3) this.last = time;
-        this.y = y;
-      }
     }
   }
 
@@ -170,7 +149,7 @@ export class AraraInput {
       if (this.holding) {
         this.holding = false;
         c.holding = false;
-        c.gesture = 'hold_end';
+        if (!this.firedVertical && !this.firedHorizontal) c.gesture = 'hold_end';
       } else if (
         !this.firedVertical &&
         !this.firedHorizontal &&

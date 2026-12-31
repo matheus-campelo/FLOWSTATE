@@ -857,8 +857,11 @@ export function playArara(root: HTMLElement) {
     input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, activeControls());
     input.up(e.pointerId, e.timeStamp, activeControls());
   };
-  canvas.onpointercancel = (e) => {
+  // Uma interrupção do sistema pode tirar a captura sem enviar pointerup.
+  // Após um pointerup normal, up() já liberou o id e não cancela a manobra.
+  canvas.onlostpointercapture = canvas.onpointercancel = (e) => {
     if (input.up(e.pointerId)) {
+      input.cancel(activeControls(), activePlayer().x);
       race.player.clearInput();
       skateRace.player.controls.reset(skateRace.player.x);
       surfRace.player.controls.reset(surfRace.player.x);

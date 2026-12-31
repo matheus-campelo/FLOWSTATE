@@ -1,8 +1,8 @@
 # Spec de Modalidade — Parkour
 
-## Motor unificado · Voo da Arara (M0 fechado em código / proxy)
+## Motor unificado · Voo da Arara (M0 em validação)
 
-O [percurso de 360 m](../../04-production/m0-voo-da-arara.md) tem largura de `11,2 m` (`EDGE = 5,6`) sobre a base contínua única (`game/src/main.ts` → `playArara`; o fork legado `?classic=1` foi aposentado). Arrastar um quarto da tela pede `3 m` de deslocamento relativo ao ponto de toque (`11 m/s` no chão, `62%` no ar) sem apagar swipes diagonais lentos e filtrando micro-tremor vertical em curva contínua. Teclado (A/D ou setas, `W`/`↑`/`Espaço`, `S`/`↓`, `Shift`/`E`, `F`) usa o mesmo vocabulário unificado (`swipe_*`, `tap`, `hold_start`, `hold_end`).
+O [percurso de 360 m](../../04-production/m0-voo-da-arara.md) tem largura de `11,2 m` (`EDGE = 5,6`) sobre a base contínua única (`game/src/main.ts` → `playArara`; o fork legado `?classic=1` foi aposentado). Arrastar um quarto da tela pede `3 m` de deslocamento relativo ao ponto de toque (`11 m/s` no chão, `62%` no ar) sem apagar swipes diagonais lentos e filtrando micro-tremor vertical em curva contínua. Pequenas correções usam [ganho progressivo](../../04-production/m0-intencao.md) e as puxadas verticais são medidas separadamente da direção lateral. Teclado (A/D ou setas, `W`/`↑`/`Espaço`, `S`/`↓`, `Shift`/`E`, `F`) usa o mesmo vocabulário unificado (`swipe_*`, `tap`, `hold_start`, `hold_end`).
 
 - **Bifurcação e abismo central (`53–106 m`):** o vão central aberto (`ABYSS_LEFT = 0,5`, `ABYSS_RIGHT = 2,2`) separa o mercado baixo (`[-5,6; 0,5]`) da rampa e mural (`[2,2; 5,6]`), revelando o viaduto e o trem abaixo.
 - **Wall-run contínuo + Wall-Kick:** entrada contínua tolerante em `s ∈ [58, 76]`, `x ≥ 2,85`, `y ≥ 0,35`; saída com alvo pintado no mural (`s ∈ [75, 84]`, bico/asa de arara) e **Wall-Kick** calibrado para aterrissar na passarela (`+2,5 m/s` e `Voo da Arara`). Sem salto a tempo, a rede e a marquise amortecem com *soft stumble* (`-2 m/s` por `1 s`).
