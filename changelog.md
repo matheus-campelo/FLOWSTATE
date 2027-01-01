@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · abertura, primeira largada e retorno — 2026-12-31
+
+- A capa prepara a cena inicial, o placar inerte e a saída gráfica usada na troca automática de qualidade. O modo mudo mantém a batida lógica sem abrir o contexto de áudio. Menus estáticos param de pedir quadros após a preparação. Ajuste de tolerância numérica no limite de 16,7 ms.
+- [Três aberturas do Chromium por versão](docs/03-architecture/mobile-performance.md#primeira-largada-e-repetição--31122026), 390 × 844. Em 270 intervalos iniciais, 9 acima de 50 ms na referência e nenhum após preparar a cena. O maior ainda foi de 34,8 ms. Abertura com preparação 2,50–2,60 s. O toque até o primeiro movimento da repetição levou 39,6–39,9 ms em JS. Sem extrapolar para celular.
+- Windows. Typecheck, lint, 232 testes em 33 arquivos, 31 de solvabilidade, build e orçamento de 2.212.756 B passaram. QA visual, apoios, M0b, oito telas e os dois replays de relatório passaram. Aviso de tamanho do Three.js mantido.
+
 ## M0 · relatório local e replay dos gestos — 2026-12-31
 
 - [Sessão em aparelho e fichas dos dois grupos](docs/04-production/testes-em-aparelho.md). `?medir=1` registra o intervalo entre quadros, picos de desenho, preset, tentativas, manobras e causa. `?medir=gestos` acrescenta até 1.024 amostras de toque. Dados voláteis, gravação desligada por padrão, exportação manual na pausa ou no resultado.

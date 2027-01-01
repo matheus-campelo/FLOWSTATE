@@ -71,6 +71,7 @@
   height: 1.3em;
 }
 .cover {
+  z-index: 1;
   isolation: isolate;
   overflow: hidden;
   background: #091433;
@@ -271,6 +272,7 @@
   font-size: 12px;
 }
 .hud {
+  z-index: 0;
   --accent: var(--cyan);
   --inset: clamp(12px, 3.6vw, 26px);
   --stripe: #0a1842f5;

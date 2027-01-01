@@ -237,6 +237,14 @@ export class RacePipeline {
     else this.renderer.render(this.scene, this.camera);
   }
 
+  // Ao sair de HDR, o caminho direto usa outra saída de cor. A primeira
+  // compilação fica atrás da capa, sem recriar os alvos do compositor.
+  prepareDirect() {
+    if (!this.composer) return;
+    this.renderer.info.reset();
+    this.renderer.render(this.scene, this.camera);
+  }
+
   // Apenas para o modo de diagnóstico. Sem consultas WebGL no loop de render.
   inspect() {
     return {

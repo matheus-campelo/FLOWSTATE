@@ -221,7 +221,8 @@ export class AdaptiveQualityController {
     const maxIndex = PERFORMANCE_TIERS.length - 1;
 
     // 1. Downgrade com debounce (exige cooldown entre quedas + amostras mínimas no tier atual).
-    if (frameMsP95 > budgetMs) {
+    // Subtrair timestamps pode produzir 16.700000000000728 ms em uma tela de 60 Hz.
+    if (frameMsP95 > budgetMs + 1e-6) {
       this.underBudgetAccumSec = 0;
       if (
         this.tierIndex < maxIndex &&

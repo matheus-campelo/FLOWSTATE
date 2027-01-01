@@ -150,6 +150,24 @@ describe('AdaptiveMusicMixer (126 BPM Vertical Stems)', () => {
     mixer.dispose();
   });
 
+  it('mantém a batida em silêncio e só cria o contexto ao habilitar som', async () => {
+    const { ctx, state } = createMockAudioContext();
+    const factory = vi.fn(() => ctx);
+    const mixer = new AdaptiveMusicMixer({ contextFactory: factory, muted: true });
+    mixer.start();
+    mixer.update(BEAT_SEC * 1.5);
+    expect(factory).not.toHaveBeenCalled();
+    expect(mixer.getBeatPhase()).toBeCloseTo(0.5, 6);
+    mixer.setMuted(false);
+    await mixer.initialize();
+    expect(factory).toHaveBeenCalledOnce();
+    expect(state.resumeCalls).toBe(1);
+    mixer.update(BEAT_SEC * 0.5);
+    expect(mixer.isOnBeat()).toBe(true);
+    expect(mixer.getBeatPhase()).toBeCloseTo(0, 6);
+    mixer.dispose();
+  });
+
   it('mantém precisão de fase a 126 BPM, janela ±12% e callbacks onBeat', () => {
     const mixer = new AdaptiveMusicMixer({ contextFactory: () => null });
     const beats: Array<{ idx: number; barStart: boolean }> = [];

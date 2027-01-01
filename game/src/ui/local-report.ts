@@ -56,7 +56,10 @@ export class LocalReport {
   private readonly source: HTMLTextAreaElement;
   private readonly message: HTMLElement;
 
-  constructor(sheet: HTMLElement, includeTouches: boolean, readMetrics: () => PerfMetricsSnapshot) {
+  constructor(
+    sheet: HTMLElement, includeTouches: boolean,
+    readMetrics: () => PerfMetricsSnapshot, readAssetsReady: () => number,
+  ) {
     this.trace = includeTouches ? new InputTrace() : null;
     const box = this.details = document.createElement('details');
     box.id = 'local-report';
@@ -81,7 +84,8 @@ export class LocalReport {
         (t.activeMs / 1000).toFixed(1).replace('.', ',') + ' s · p95 ' + p95 + ' · ' + t.peakCalls + ' chamadas';
       source.value = JSON.stringify({
         format: 'flowstate-playtest-v1',
-        assetsReadyMs: metrics.coldStartMs || null,
+        assetsReadyMs: readAssetsReady() || null,
+        sceneReadyCpuMs: metrics.coldStartMs || null,
         jsHeapAtExportMb: metrics.heapUsedMb < 0 ? null : metrics.heapUsedMb,
         perf,
         attemptsStarted: this.number,

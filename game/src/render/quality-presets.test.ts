@@ -33,6 +33,14 @@ describe('quality-presets', () => {
     expect(getTargetFrameBudgetMs('low')).toBeCloseTo(16.7, 2);
   });
 
+  it('aceita a representação binária de 16,7 ms na subtração de dois relógios do navegador', () => {
+    const ctrl = new AdaptiveQualityController({ initialTier: 'high' });
+    const elapsed = 12345.7 - 12329;
+    expect(elapsed).toBeGreaterThan(16.7);
+    expect(ctrl.update(elapsed, elapsed / 1000, 60)).toBe('high');
+    expect(ctrl.update(16.71, 0.01671, 61)).toBe('medium');
+  });
+
   it('debounces downgrades with cooldown and minimum samples to prevent instant cascade', () => {
     const onTierChange = vi.fn();
     const ctrl = new AdaptiveQualityController({

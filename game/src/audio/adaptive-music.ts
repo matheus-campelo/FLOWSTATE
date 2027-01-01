@@ -200,7 +200,7 @@ export class AdaptiveMusicMixer implements IAudioStemSource {
 
   start(): void {
     if (this.disposed) return;
-    const ctx = this.ensureContext();
+    const ctx = this.muted ? this.ctx : this.ensureContext();
     this.playing = true;
     this.paused = false;
     this.transportTimeSec = 0;

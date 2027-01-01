@@ -147,7 +147,7 @@ export function playArara(root: HTMLElement, isolated = false) {
   const input = new AraraInput();
   const measure = new URLSearchParams(location.search).get('medir');
   const report = measure === '1' || measure === 'gestos'
-    ? new LocalReport(get('.sheet'), measure === 'gestos', () => scene.getMetrics()) : null;
+    ? new LocalReport(get('.sheet'), measure === 'gestos', () => scene.getMetrics(), () => scene.assetsReadyMs) : null;
 
   const place = get('#place'),
     outof = get('#outof'),
@@ -184,6 +184,7 @@ export function playArara(root: HTMLElement, isolated = false) {
   let screen: Screen = 'title',
     from: Screen = 'title';
   let duel = !trial,
+    warmupFrames = 2,
     frozen = false,
     disposed = false;
   const store = localStore();
@@ -585,7 +586,10 @@ export function playArara(root: HTMLElement, isolated = false) {
       paused = next === 'paused',
       over = next === 'gameover';
     get('.cover').hidden = next !== 'title';
-    hud.hidden = !playing;
+    // Atrás da capa opaca, o navegador rasteriza também os glifos e os
+    // marcadores da primeira vista. Os controles só ficam ativos na corrida.
+    hud.hidden = !playing && next !== 'title';
+    hud.inert = !playing;
     canvas.inert = !playing;
     get('.shade').hidden = playing || next === 'title';
     get('#prefs').hidden = next !== 'settings';
@@ -657,6 +661,7 @@ export function playArara(root: HTMLElement, isolated = false) {
       music.setPaused(false);
       loop.reset();
       last = performance.now();
+      scheduleFrame();
       canvas.focus({ preventScroll: true });
     } else {
       if (!over) sfx.stopAll();
@@ -670,11 +675,11 @@ export function playArara(root: HTMLElement, isolated = false) {
   }
 
   function start(seed = Math.floor(Math.random() * 0x100000000)) {
+    warmupFrames = 0;
     const startTime = report ? performance.now() : 0;
     report?.start(startTime, seed, trial ? 'm0b' : duel ? 'duel' : 'solo', quality.value,
       canvas.clientWidth, canvas.clientHeight, steppedEnabled, reduced.checked);
-    void sfx.unlock();
-    void music.initialize();
+    prepareSound();
     sfx.stopAll();
     sfx.play('ui_tap');
     results.start();
@@ -813,6 +818,12 @@ export function playArara(root: HTMLElement, isolated = false) {
   get('#home').onclick = () => show('title');
   get('#gear').onclick = get('#options').onclick = () => show('settings');
   get('#help').onclick = () => show('help');
+  function prepareSound() {
+    if (!audio.checked) return;
+    void sfx.unlock();
+    void music.initialize();
+  }
+  get('#start').onpointerdown = prepareSound;
   get('#start').onclick = () => start();
   get('#restart').onclick = () => start(race.seed);
   qtePrompt.onclick = (event) => {
@@ -960,6 +971,7 @@ export function playArara(root: HTMLElement, isolated = false) {
     'visibilitychange',
     () => {
       if (document.hidden) pause();
+      else scheduleFrame();
     },
     opts,
   );
@@ -1026,6 +1038,7 @@ export function playArara(root: HTMLElement, isolated = false) {
       snowboardRace,
       overdriveActive,
     );
+    if (!warmupFrames) scene.markFirstFrame();
 
     const sport = trial?.onBoard ? 'skate' : modality;
     if (oldModality !== sport) {
@@ -1247,9 +1260,25 @@ export function playArara(root: HTMLElement, isolated = false) {
     }
   }
 
+  function scheduleFrame() {
+    if (!raf && !disposed && !document.hidden && (warmupFrames || (screen === 'playing' && !frozen))) {
+      raf = requestAnimationFrame(animate);
+    }
+  }
+
   function animate(now: number) {
+    raf = 0;
     const dt = (now - last) * 0.001;
     last = now;
+    // A vista atrás da capa prepara as texturas, materiais e os passes
+    // do preset real. Nunca movimenta a simulação, a música ou o relógio da corrida.
+    if (warmupFrames && !document.hidden && scene.assetsReadyMs) {
+      if (--warmupFrames) draw();
+      else {
+        scene.prepareDirect();
+        scene.markFirstFrame();
+      }
+    }
     if (screen === 'playing' && !frozen) {
       if (input.pollHold(now, activeControls()) && report?.trace) recordTouch('hold', now);
       scene.sample(dt);
@@ -1257,14 +1286,19 @@ export function playArara(root: HTMLElement, isolated = false) {
       draw();
       report?.frame(now, scene.getMetrics(false));
     }
-    raf = requestAnimationFrame(animate);
+    scheduleFrame();
   }
 
   const debugApi: FlowstateDebugApi = {
     startRun: start,
     freeze: (v: boolean) => {
-      if (v !== frozen) report?.perf.cut();
+      if (v === frozen) return;
+      report?.perf.cut();
       frozen = v;
+      if (!v) {
+        last = performance.now();
+        scheduleFrame();
+      }
     },
     stepSimulation: (n = 1) => {
       steps(Math.max(0, Math.floor(n)));
@@ -1464,7 +1498,7 @@ export function playArara(root: HTMLElement, isolated = false) {
   window.__FLOWSTATE_DEBUG__ = debugApi;
 
   show('title');
-  raf = requestAnimationFrame(animate);
+  scheduleFrame();
   return {
     dispose() {
       disposed = true;

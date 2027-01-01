@@ -634,6 +634,8 @@ export class AraraScene {
     36,
   );
   private readonly monitor = new PerfMonitor();
+  assetsReadyMs = 0;
+  private firstFrame = false;
   private readonly stats = createInitialPerfMetricsSnapshot();
   readonly quality = new AdaptiveQualityController({
     onTierChange: () => {
@@ -680,7 +682,7 @@ export class AraraScene {
       powerPreference: 'high-performance',
     });
     const loading = new T.LoadingManager();
-    loading.onLoad = () => this.monitor.setColdStartMs(performance.now());
+    loading.onLoad = () => { this.assetsReadyMs = performance.now(); };
     this.pipeline = new RacePipeline(this.renderer, this.scene, this.cam, loading);
     for (let i = 0; i < this.scene.children.length; i++) {
       const child = this.scene.children[i];
@@ -975,6 +977,17 @@ export class AraraScene {
   sample(dt: number) {
     this.monitor.recordFrame(dt * 1000);
     this.quality.update(this.monitor.getFrameMsP95(), dt, this.monitor.sampleCount);
+  }
+
+  prepareDirect() {
+    if (!this.quality.isManualLocked) this.pipeline.prepareDirect();
+  }
+
+  markFirstFrame() {
+    if (!this.firstFrame && this.assetsReadyMs) {
+      this.firstFrame = true;
+      this.monitor.setColdStartMs(performance.now());
+    }
   }
 
   setSteppedAnimation(enabled: boolean) {
