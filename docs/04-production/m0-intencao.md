@@ -27,3 +27,11 @@ A resposta em X tem zona morta de 1% e ganho progressivo até 17,5% da largura. 
 Os replays de física usam o motor a 60 Hz em cada largura, com mercado, mural, saída na ponte, duas rampas manuais e arco de 360 m. A sequência de toque do Chromium em retrato também percorre essas rotas. O registro de 31/12 está no [changelog](../../changelog.md).
 
 Ainda faltam amostras de toque e avaliação humana no Galaxy A54 e no iPhone 12. Registrar modelo, SO, build, preset, largura útil, gesto desejado, amostras X/Y/tempo, ação recebida e relato literal. Repetir em curva, zigue-zague, diagonal, inversão, pausa e cancelamento, incluindo 80 e 200 ms. A aprovação de M0 exige também os dois playtests e o orçamento físico do [roadmap](../../ROADMAP.md).
+
+## Gestos que começam no aviso de manobra · 31/12/2026
+
+Outro problema apareceu nos testes do HUD. O botão do aviso ficava por cima da pista e dependia de um clique sintetizado pelo navegador. Um arraste iniciado no aviso não era lido pelo reconhecedor de movimento. Na bateria de Chromium em Windows, o salto e a correção lateral falharam em todas as oito dimensões de tela. Um toque curto no aviso de deslize também não foi confirmado na sequência automatizada.
+
+O aviso agora encaminha o mesmo ponteiro ao controle da pista. O atalho contextual só vale para toque curto, dentro do limite de movimento e enquanto o mesmo aviso segue ativo. Arrastar para o lado preserva a oportunidade de saltar no passo seguinte. Teclado e tecnologia assistiva mantêm a ativação do botão.
+
+`node game/scripts/visual-qa.mjs --native-gl --layouts` repetiu os três gestos em oito tamanhos, incluindo 320 × 568 e 568 × 320. Os 24 casos passaram. A captura 16 do roteiro padrão usa o próprio aviso no mural, com verificação da sequência antes e depois do salto. Estes casos complementam a reprodução controlada e continuam sem um registro do incidente original no dispositivo.

@@ -843,8 +843,9 @@ export function playArara(root: HTMLElement, isolated = false) {
   get('#help').onclick = () => show('help');
   get('#start').onclick = () => start();
   get('#restart').onclick = () => start(race.seed);
-  qtePrompt.onclick = () => {
-    if (screen !== 'playing') return;
+  qtePrompt.onclick = (event) => {
+    // Teclado e tecnologia assistiva ativam o botão sem um ponteiro.
+    if (screen !== 'playing' || event.detail !== 0) return;
     if (zoneDirector.phase === 'transition_qte' && zoneDirector.qte.active) {
       zoneDirector.submitQteGesture(
         zoneDirector.qte.promptGesture ?? 'swipe_down',
@@ -874,7 +875,8 @@ export function playArara(root: HTMLElement, isolated = false) {
     };
   }
 
-  canvas.onpointerdown = (e) => {
+  let pressedPrompt = '';
+  const beginTouch = (e: PointerEvent) => {
     if (
       screen === 'playing' &&
       input.down(
@@ -886,14 +888,19 @@ export function playArara(root: HTMLElement, isolated = false) {
         activePlayer().x,
       )
     ) {
+      pressedPrompt = e.currentTarget === qtePrompt ? oldQteLabel : '';
       canvas.setPointerCapture(e.pointerId);
     }
   };
+  canvas.onpointerdown = qtePrompt.onpointerdown = beginTouch;
   canvas.onpointermove = (e) =>
     input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, activeControls());
   canvas.onpointerup = (e) => {
     input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, activeControls());
-    input.up(e.pointerId, e.timeStamp, activeControls());
+    const qte = zoneDirector.phase === 'transition_qte' ? zoneDirector.qte : activePlayer().qte;
+    const tap = !pressedPrompt ? 'tap'
+      : qte.active && qte.label === pressedPrompt ? qte.promptGesture ?? 'tap' : '';
+    input.up(e.pointerId, e.timeStamp, activeControls(), tap);
   };
   // Uma interrupção do sistema pode tirar a captura sem enviar pointerup.
   // Após um pointerup normal, up() já liberou o id e não cancela a manobra.

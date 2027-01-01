@@ -143,7 +143,8 @@ export class AraraInput {
     }
   }
 
-  up(id: number, time?: number, c?: Steering): boolean {
+  /** Uma confirmação contextual só substitui um toque curto, nunca um arraste. */
+  up(id: number, time?: number, c?: Steering, tap: Steering['gesture'] = 'tap'): boolean {
     if (id !== this.id) return false;
     if (c !== undefined) {
       if (this.holding) {
@@ -156,7 +157,7 @@ export class AraraInput {
         this.movedDist < TAP_MAX_TRAVEL_PX &&
         (time === undefined || time - this.downTime <= TAP_MAX_DURATION_MS)
       ) {
-        c.gesture = 'tap';
+        if (tap) c.gesture = tap;
       }
     }
     this.id = -1;

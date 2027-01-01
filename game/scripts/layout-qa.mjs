@@ -48,6 +48,7 @@ export async function checkLayouts({ cdp, dir, capture, settle, ready }) {
   const rows = [];
   for (const [width, height] of sizes) {
     const size = width + 'x' + height;
+    if (process.env.FLOWSTATE_QA_SIZE && process.env.FLOWSTATE_QA_SIZE !== size) continue;
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
     await settle();
     const watch = async (label, selectors, noScroll = false) => {
@@ -107,11 +108,34 @@ export async function checkLayouts({ cdp, dir, capture, settle, ready }) {
       again.previousBest === end.personalBest, 'Reinício incorreto', again);
     await run('d.stepSimulation(1)');
     assert((await run('return d.getSnapshot()')).distanceMeters > 0, 'Não andou no passo após o toque');
+    // O aviso fica sobre a área jogável. Ele também precisa aceitar o mesmo
+    // arraste, mesmo que o dedo termine fora do botão.
+    const prompt = async (id, dx, dy) => {
+      const p = await run(`d.startRun(42); d.triggerQte('${id}');
+        const r=q('#qte-prompt').getBoundingClientRect();
+        return {x:r.left+r.width/2, y:r.top+r.height/2};`);
+      if (!dx && dy) await watch('aviso', '.place .progress #pause #zone-pill .score-pill #qte-prompt #speed');
+      await touch('touchStart', p.x, p.y);
+      if (dx || dy) await touch('touchMove', p.x + dx, p.y + dy);
+      await touch('touchEnd');
+      await settle();
+      return run('d.stepSimulation(12); return d.getSnapshot()');
+    };
+    const up = await prompt('mural_exit', 0, -90);
+    const side = await prompt('mural_exit', width * 0.20, 0);
+    const down = await prompt('train_duck', 0, 0);
+    if (process.env.FLOWSTATE_QA_TRACE) {
+      for (const state of [up, side, down]) console.log(size, state.locomotion, state.pendingFlow, state.lateralX, state.activeQte, state.cause);
+    }
+    if (up.qteActive || up.locomotion !== 'jump' || !up.pendingFlow) problems.push(size + ' não saltou a partir do aviso');
+    if (!side.qteActive || side.lateralX < 0.5 || side.locomotion === 'jump' || side.locomotion === 'slide') problems.push(size + ' aviso capturou a direção lateral');
+    if (down.qteActive || down.locomotion !== 'slide') problems.push(size + ' toque não confirmou o aviso de deslize');
     await tap('#pause');
     await tap('#home');
     rows.push({ size, end: end.distanceMeters, previous: end.previousBest, best: end.personalBest, summary });
     console.log(size, summary);
   }
+  assert(rows.length > 0, 'Tamanho de tela desconhecido');
   fs.writeFileSync(path.join(dir, 'layouts.json'), JSON.stringify({ changed, rows, problems }, null, 2) + '\n');
   assert(!problems.length, 'Problemas de layout', problems);
 }

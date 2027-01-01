@@ -523,6 +523,7 @@
   color: #ff7df2;
 }
 .arara .qte-prompt {
+  touch-action: none;
   position: absolute;
   left: 50%;
   bottom: 14%;

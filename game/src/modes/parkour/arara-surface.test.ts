@@ -89,6 +89,22 @@ describe('Voo da Arara · manobras nos pontos de contato', () => {
     expect(a.controls.action).toBe('');
   });
 
+  it('um flick de direção no aviso não consome o salto no passo seguinte', () => {
+    const a = athlete(54, 4, 0.12);
+    reach(a, 75.25);
+    a.controls.gesture = 'swipe_left';
+    a.controls.target = 2.7;
+    a.step(base);
+    expect(a.qte.active).toBe(true);
+    expect(a.motion).toBe('wall');
+    a.controls.gesture = 'swipe_up';
+    a.controls.action = 'jump';
+    reach(a, 79);
+    expect(a.qte.hitsCount).toBe(1);
+    expect(a.motion).toBe('jump');
+    expect(a.grazeCount).toBe(0);
+  });
+
   it('sustentar a direção não responde nem encerra o aviso do mural', () => {
     const a = athlete(54, 4, 0.12);
     reach(a, 75.25);

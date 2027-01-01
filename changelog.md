@@ -1,5 +1,10 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · gestos iniciados no aviso de manobra — 2026-12-31
+
+- O aviso interrompia o controle da pista. Unifiquei a captura e preservei o atalho de toque curto enquanto o aviso está ativo. Um movimento lateral pode preceder o salto sem encerrar a oportunidade e sem converter direção em ação vertical.
+- [Reprodução e evidência](docs/04-production/m0-intencao.md). No Chromium do Windows, os 24 casos de salto, direção e toque sobre o aviso falharam antes e passaram depois. Typecheck, lint, 36 testes dirigidos e build passaram. QA padrão passou com a saída do mural por toque real do navegador na captura 16. A issue #4 ainda requer toque no aparelho.
+
 ## M0 · resultado, revanche e preferências — 2026-12-31
 
 - A pausa gravava recordes e o empate dizia que faltava 1 m. [Resultado e repetição](docs/04-production/m0-voo-da-arara.md) agora comparam a tentativa completa e o recorde anterior. O melhor combo só conta elos confirmados. A queda orienta pelo obstáculo da pista contínua, o duelo informa a diferença e a chegada do M0b mostra tempo e extensão do grind quando houver.

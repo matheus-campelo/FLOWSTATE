@@ -1030,7 +1030,11 @@ async function main() {
       throw new Error('Combo/QTE contextual inválido em 16-combo-qte: ' + JSON.stringify(qteSnap));
     }
     await capture('16-combo-qte.png');
-    await run("d.triggerGesture('swipe_up')");
+    const cue = await run(`const r = document.getElementById('qte-prompt').getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`);
+    await touch('touchStart', cue.x, cue.y);
+    await touch('touchMove', cue.x, cue.y - 100);
+    await touch('touchEnd');
     const qteResolved = await step(4);
     if (
       qteResolved.activeQte?.qteId === qteSnap.activeQte?.qteId ||

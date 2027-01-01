@@ -513,7 +513,10 @@ export class Athlete {
     const input = this.controls;
     this.tapLeft = Math.max(0, this.tapLeft - DT);
     if (input.gesture) {
-      if (this.qte.active && input.gesture !== 'hold_start' && input.gesture !== 'hold_end') {
+      // Corrigir a rota e puxar para cima no mesmo toque deve valer
+      // mesmo se houver um passo de simulação entre os dois movimentos.
+      const steering = input.gesture === 'swipe_left' || input.gesture === 'swipe_right';
+      if (this.qte.active && !steering && input.gesture !== 'hold_start' && input.gesture !== 'hold_end') {
         this.submitQteGesture(input.gesture);
       } else if (input.gesture === 'tap') {
         this.tapLeft = profile.inputBufferSec;

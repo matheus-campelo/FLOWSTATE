@@ -92,6 +92,31 @@ describe('issue #4 · intenção do polegar em retrato', () => {
     expect(c).toMatchObject({ action: 'jump', gesture: 'swipe_up', holding: false });
   });
 
+  it('o atalho do aviso só confirma o gesto esperado quando o toque é curto e imóvel', () => {
+    const input = new AraraInput();
+    const c = new Steering();
+    input.down(1, 120, 520, 390, 0, 0);
+    input.move(1, 124, 523, 35, c);
+    input.up(1, 43, c, 'swipe_down');
+    expect(c.gesture).toBe('swipe_down');
+    c.reset(0);
+    input.down(2, 120, 520, 390, 70, 0);
+    input.move(2, 224, 525, 120, c);
+    input.up(2, 130, c, 'swipe_up');
+    expect(c.gesture).toBe('swipe_right');
+    expect(c.target).toBeGreaterThan(2);
+    expect(c.action).toBe('');
+    c.reset(0);
+    input.down(3, 120, 520, 390, 155, 0);
+    input.move(3, 136, 460, 190, c);
+    input.up(3, 208, c, 'swipe_down');
+    expect(c).toMatchObject({ gesture: 'swipe_up', action: 'jump' });
+    c.reset(0);
+    input.down(4, 120, 520, 390, 255, 0);
+    input.up(4, 290, c, '');
+    expect(c.gesture).toBe('');
+  });
+
   it('corrige sem atraso ao inverter junto à borda e não recua ao saltar', () => {
     const input = new AraraInput();
     const c = new Steering();
