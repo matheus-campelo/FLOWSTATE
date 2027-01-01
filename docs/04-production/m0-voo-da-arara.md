@@ -10,6 +10,12 @@ O fork legado de três faixas (`?classic=1` / `WorldRenderer` / `GameApp`) foi a
 - **Playground cinético, QTE não-letal & HUD HQ:** cadeia aberta de combos (`Speed Vault`, `Wall-Run`, `Wall-Kick`, `Giro 360°`, `Toldo Elástico`, `Corrimão`, `Tirolesa`, `Dive Slide`, `ON BEAT +25%`, multiplicador `D → S+` `1×–8×`) com *cash-in* no pouso limpo e quebra apenas de `pendingFlow` no tropeço; QTEs cinéticos não-letais (`train_pass`, `mural_exit`, `abyss_leap`, `shortcut_overtake`) com `timeScale` aplicado em `Athlete.step()` e arco regressivo no HUD; resumo com recorde anterior, dica pela causa da queda e opção de animação em quadros. A meta de repetir em menos de 1 s depende de medição em aparelho.
 - **Cenário vivo, abismo & VFX zero-GC:** abismo central aberto (`ABYSS_LEFT = 0,5`, `ABYSS_RIGHT = 2,2`) revelando viaduto e trem abaixo, densidade interativa `≤ 25 m`, `64` pistas procedurais pós-volta 0, rival persistente > `378 m`, revoada de araras (`1 DC`), bondinho (`1 DC`), varais (`1 DC`), speed-lines (`1 DC`), rastro de tinta (`1 DC`), toldos elásticos (`1 DC`), coletáveis instanciados (`2 DC`), e correção da alça/cintura no `AraraAthlete` (`<= 8.000` tris).
 
+### Leitura da corrida
+
+O alto da tela separa o total de Flow e as fichas do valor pendente. A faixa amarela de manobra só aparece durante a sequência e informa classificação, multiplicador, último elo e base a confirmar. No pouso o valor multiplicado ganha um selo turquesa. O arco de ação e a dica de rota ocupam o mesmo lugar perto do polegar em momentos diferentes. O [aviso também recebe gestos](m0-intencao.md).
+
+A [indicação contextual](../../game/src/ui/parkour-cues.ts) oferece o primeiro toque na claraboia, destaca a oportunidade nos últimos 6,5 m e aponta a bifurcação. Mais adiante consulta o piso da ponte e os obstáculos na linha do atleta. Os testes cobrem o percurso de abertura e os 64 membros distintos do conjunto procedural. O M0b não mostra essas dicas textuais.
+
 ### Resultado e repetição
 
 O botão **De novo** volta direto para a mesma largada sem recarregar a cena. A comparação usa a distância inteira e o recorde existente antes da partida. Um empate é mostrado como empate. A primeira tentativa não exibe um recorde anterior fictício. A pausa não grava recorde e a tela do [M0b](m0b.md) mostra o tempo do trecho no lugar da comparação. O maior combo conta apenas os elos de uma sequência confirmada. Um tropeço não infla esse número.

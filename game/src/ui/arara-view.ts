@@ -40,41 +40,47 @@ export const view = `
   <div class="hud" hidden>
     <div class="hud-top">
       <div class="place"><strong id="place">1</strong><span id="outof">/2</span></div>
-      <div class="progress"><div><span id="meters"></span><span id="lead"></span></div><div class="bar"><i id="fill"></i><b id="opponent"></b></div></div>
+      <div class="progress">
+        <div><span id="meters"></span><span id="lead"></span></div>
+        <div class="bar"><i id="fill"></i><b id="opponent"></b></div>
+      </div>
       <button class="circle" id="pause" aria-label="Pausar">${icon('pause')}</button>
     </div>
-    <div class="hud-combo">
-      <div class="rank-badge" id="rank-badge" data-rank="D">
-        <span class="beat-dot" id="beat-dot" aria-hidden="true"></span>
-        <strong id="rank-letter">D</strong>
-        <span id="rank-mult">×1</span>
-      </div>
-      <div class="zone-pill" id="zone-pill" data-zone="parkour">PARKOUR</div>
-      <div class="combo-pill" id="combo-pill" hidden>
-        <span id="combo-trick"></span>
-        <strong id="combo-pending">+0</strong>
+    <div class="hud-line">
+      <div class="pace">
+        <span class="zone-pill" id="zone-pill">PARKOUR</span>
+        <span id="speed"></span>
       </div>
       <div class="score-pill">
         <span id="flow-total">0 FLOW</span>
-        <b id="coins-total">0 ★</b>
+        <span class="tokens"><i>${icon('bolt')}</i><b id="coins-total">0</b></span>
       </div>
     </div>
-    <div id="flash" aria-live="polite"></div>
+    <div class="activity">
+      <div id="combo-pill" hidden>
+        <div class="rank-badge" id="rank-badge" data-rank="D">
+          <strong id="rank-letter">D</strong>
+          <span id="rank-mult">×1</span>
+        </div>
+        <span id="combo-trick"></span>
+        <strong id="combo-pending">+0</strong>
+      </div>
+      <div id="flash" aria-live="polite"></div>
+    </div>
     <button type="button" class="qte-prompt" id="qte-prompt" hidden>
-      <div class="qte-ring">
+      <span class="qte-ring">
         <svg viewBox="0 0 64 64" aria-hidden="true">
           <circle class="qte-track" cx="32" cy="32" r="27"></circle>
           <circle class="qte-arc" id="qte-arc" cx="32" cy="32" r="27"></circle>
         </svg>
         <span id="qte-glyph">↑</span>
-      </div>
-      <div class="qte-copy">
+      </span>
+      <span class="qte-copy">
         <strong id="qte-label">WALL-KICK!</strong>
         <small id="qte-hint">DESLIZE PARA CIMA</small>
-      </div>
+      </span>
     </button>
     <div id="hint"></div>
-    <div id="speed"></div>
   </div>
   <div class="shade" hidden>
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="panel-title">

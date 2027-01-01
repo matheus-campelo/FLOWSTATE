@@ -33,13 +33,16 @@ import {
   type QualitySelection,
 } from './hud-state';
 import { localStore, parkourFall, readPreferences, RunResults, savePreferences } from './run-session';
+import { parkourCue, stumbleCue } from './parkour-cues';
 import { view, icon } from './arara-view';
 import './arara.css';
 
 type Screen = 'title' | 'playing' | 'paused' | 'gameover' | 'settings' | 'help';
 type StampKind = '' | 'is-cashin' | 'is-bail' | 'is-qte' | 'is-beat' | 'is-overdrive';
 
-const QTE_ARC_CIRCUMFERENCE = 2 * Math.PI * 27;
+// Valores discretos compartilhados. O relógio de render não formata strings a cada quadro.
+const QTE_ARC = Array.from({ length: 101 }, (_, i) => (2 * Math.PI * 27 * i / 100).toFixed(2));
+const BEAT = Array.from({ length: 17 }, (_, i) => String(i / 16));
 
 export interface FlowstateDebugApi {
   startRun: (seed?: number) => void;
@@ -103,21 +106,7 @@ function guidance(
     if (s >= 186 && s <= 212) return 'Vão entre pinheiros → Atalho!';
     return '';
   }
-  const a = race.player,
-    s = a.local;
-  if (a.distance < 31) return '←  Mova para os lados  →';
-  if (a.distance < 58) return 'Rampa à direita  →';
-  if (a.motion === 'wall') return s >= 75 ? '↑  Salte no bico da arara!' : 'Prepare o salto';
-  if (s > 62 && s < 78 && a.x < -1.1) return '↓  Deslize';
-  const course = courseAt(race.seed, a.lap);
-  if (course.variant & 2 && s > 98 && s < 114 && a.x * course.highSide > 0) return '↓  Deslize';
-  if (s > 110 && s < 130 && a.x * course.highSide < -0.6) return '↑  Salte ou contorne';
-  if (s > 152 && s < 172) return '↓  Deslize ou suba à direita';
-  if ((s > 194 && s < 213) || (s > 305 && s < 324)) return 'Desvie do reservatório';
-  if (s > 256 && s < 280) return '↑  Salte no topo da rampa';
-  if (s > 288 && s < 297 && a.x < 1) return '↑  Salte de novo';
-  if (a.distance > 391 && a.distance < 422) return 'Continue correndo!';
-  return '';
+  return parkourCue(race.player, courseAt(race.seed, race.player.lap));
 }
 
 function rankOrder(rank: string): number {
@@ -241,8 +230,8 @@ export function playArara(root: HTMLElement, isolated = false) {
         sfx.play('wall_run_loop');
         break;
       case 'boost':
-        if (race.player.lastMove) {
-          message(race.player.lastMove.toUpperCase() + ' +FLOW', 0.9, 'is-beat');
+        if (trial?.charged && race.player.lastMove === 'Pouso no skate') {
+          message('IMPULSO!', 0.72, 'is-qte');
         }
         sfx.play('flow_orb');
         platform?.haptics.trigger('success');
@@ -259,13 +248,8 @@ export function playArara(root: HTMLElement, isolated = false) {
         sfx.play('crowd');
         break;
       case 'finish':
-        message(
-          race.result.toUpperCase() +
-            '  •  ' +
-            (duel ? seconds(Math.abs(race.margin)) + ' de diferença' : seconds(race.player.finish)),
-          2.5,
-          'is-cashin',
-        );
+        message(duel ? race.result.toUpperCase() + '! ' + seconds(Math.abs(race.margin))
+          : '360 M · ' + seconds(race.player.finish), 1.8, 'is-cashin');
         sfx.play('district_portal');
         platform?.haptics.trigger('success');
         break;
@@ -432,43 +416,29 @@ export function playArara(root: HTMLElement, isolated = false) {
   });
   scene.setSteppedAnimation(steppedEnabled);
 
+  let lostThisStep = 0;
   const unsubEvents = [
     bus.on('combo:trick', (ev) => {
-      const upper = ev.trickName.toUpperCase();
-      let stampName = upper.endsWith('!') ? upper : upper + '!';
-      if (upper === 'POP SHUVIT') stampName = 'SHUVIT!';
-      else if (upper.startsWith('ATALHO')) stampName = 'ATALHO!';
-      else if (upper.startsWith('360°')) stampName = '360°!';
-
-      if (ev.onBeat) {
-        message(`ON BEAT +25%! ${stampName}`, 0.95, 'is-beat');
-        sfx.play('on_beat');
-      } else {
-        if (zoneDirector.currentModality !== 'parkour') {
-          message(stampName, 0.85, 'is-beat');
-        }
-        sfx.play('trick');
-      }
+      if (ev.onBeat) message('NO RITMO +25%', 0.65, 'is-beat');
+      sfx.play(ev.onBeat ? 'on_beat' : 'trick');
       platform?.haptics.trigger('light');
     }),
     bus.on('combo:cash_in', (ev) => {
       if (ev.bankedFlow > 0) {
         results.bank(ev.chainCount, ev.bankedFlow);
-        message(`CASH-IN! +${ev.bankedFlow} FLOW`, 1.15, 'is-cashin');
+        message('+' + ev.bankedFlow + ' FLOW!', 1.05, 'is-cashin');
         sfx.play('rank_up');
         platform?.haptics.trigger('success');
       }
     }),
     bus.on('combo:bail', (ev) => {
-      message(
-        ev.lostPendingFlow > 0
-          ? `${zoneDirector.currentModality === 'parkour' ? 'TROPEÇO' : 'BAIL'}! -${ev.lostPendingFlow}`
-          : 'TROPEÇO!',
-        0.8,
-        'is-bail',
-      );
-      sfx.play('stumble');
-      platform?.haptics.trigger('warning');
+      lostThisStep = ev.lostPendingFlow;
+      message(lostThisStep ? 'COMBO −' + lostThisStep : 'TROPEÇO!', 0.85, 'is-bail');
+    }),
+    bus.on('player:stumble', (ev) => {
+      if (!lostThisStep && zoneDirector.currentModality === 'parkour') {
+        message(trial ? 'TROPEÇO!' : stumbleCue(ev.obstacleKind), 0.8, 'is-bail');
+      }
     }),
     bus.on('qte:start', () => {
       sfx.play('ui_tap');
@@ -476,19 +446,7 @@ export function playArara(root: HTMLElement, isolated = false) {
     }),
     bus.on('qte:resolve', (ev) => {
       if (ev.outcome === 'hit') {
-        const prefix =
-          ev.qteId === 'transition_crash'
-            ? 'CRASH!'
-            : ev.qteId === 'transition_splash'
-              ? 'SPLASH!'
-              : ev.qteId === 'transition_freeze'
-                ? 'FREEZE!'
-                : ev.qteId === 'transition_drop'
-                  ? 'DROP!'
-                  : 'SNAP!';
-        message(`${prefix} ${ev.trickName.toUpperCase()}`, 1.1, 'is-qte');
-        sfx.play('on_beat');
-        sfx.play('trick');
+        message(ev.trickName.toUpperCase() + '!', 0.85, 'is-qte');
         platform?.haptics.trigger('success');
       }
     }),
@@ -744,6 +702,8 @@ export function playArara(root: HTMLElement, isolated = false) {
     oldOverdrive = '';
     oldLastMove = '';
     oldQteLabel = '';
+    oldBeat = oldArc = -1;
+    hint.textContent = '';
     qtePrompt.hidden = true;
     comboPill.hidden = true;
     flash.textContent = '';
@@ -1006,7 +966,9 @@ export function playArara(root: HTMLElement, isolated = false) {
     oldModality = '',
     oldOverdrive = '',
     oldLastMove = '',
-    oldQteLabel = '';
+    oldQteLabel = '',
+    oldBeat = -1,
+    oldArc = -1;
 
   function draw() {
     const modality = zoneDirector.currentModality;
@@ -1088,7 +1050,8 @@ export function playArara(root: HTMLElement, isolated = false) {
     const delta = compete ? Math.round(gap * 10) : Infinity;
     if (oldLead !== delta) {
       oldLead = delta;
-      place.textContent = trial ? '⚡' : compete ? (delta < 0 ? '2' : '1') : '∞';
+      if (trial) place.innerHTML = icon('bolt');
+      else place.textContent = compete ? (delta < 0 ? '2' : '1') : '∞';
       outof.hidden = !compete;
       lead.textContent = compete
         ? (delta > 0 ? '+' : '') + (delta / 10).toFixed(1).replace('.', ',') + ' m'
@@ -1097,8 +1060,11 @@ export function playArara(root: HTMLElement, isolated = false) {
 
     // Combo HUD & Style Rank
     const snap = ap.getSnapshot();
-    const beatPulse = reduced.checked ? 0 : Math.max(0, 1 - snap.beatPhase * 2.5);
-    hud.style.setProperty('--beat', beatPulse.toFixed(3));
+    const beat = reduced.checked || !snap.comboCount ? 0 : Math.round(16 * clamp(1 - snap.beatPhase * 2.5, 0, 1));
+    if (oldBeat !== beat) {
+      oldBeat = beat;
+      rankBadge.style.setProperty('--beat', BEAT[beat]!);
+    }
 
     if (snap.styleRank !== oldRank || snap.comboMultiplier !== oldMult) {
       oldRank = snap.styleRank;
@@ -1126,7 +1092,7 @@ export function playArara(root: HTMLElement, isolated = false) {
     }
     if (snap.coins !== oldCoins) {
       oldCoins = snap.coins;
-      coinsTotal.textContent = snap.coins + ' ★';
+      coinsTotal.textContent = String(snap.coins);
     }
 
     // Diegetic QTE Prompt Overlay (suporta tanto QTE de transição quanto setpiece local)
@@ -1145,7 +1111,11 @@ export function playArara(root: HTMLElement, isolated = false) {
     if (activeQte.active) {
       const ratio =
         activeQte.durationSec > 0 ? clamp(activeQte.timeRemainingSec / activeQte.durationSec, 0, 1) : 0;
-      qteArc.style.strokeDashoffset = (QTE_ARC_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
+      const arc = Math.round(100 * (1 - ratio));
+      if (arc !== oldArc) {
+        oldArc = arc;
+        qteArc.style.strokeDashoffset = QTE_ARC[arc]!;
+      }
     }
 
     const h = activeQte.active || trial
@@ -1155,7 +1125,8 @@ export function playArara(root: HTMLElement, isolated = false) {
       oldHint = h;
       hint.textContent = h;
     }
-    if (ap.time >= until && flash.textContent) {
+    if (until > 0 && ap.time >= until) {
+      until = 0;
       flash.textContent = '';
       flash.className = '';
     }
@@ -1163,6 +1134,7 @@ export function playArara(root: HTMLElement, isolated = false) {
 
   function steps(n: number) {
     for (let i = 0; i < n && screen === 'playing'; i++) {
+      lostThisStep = 0;
       let ap = activePlayer();
       const wasGrinding = ap.motion === 'grind';
       const ctrl = activeControls();

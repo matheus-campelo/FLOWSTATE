@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · placar e leitura do percurso — 2026-12-31
+
+- O placar quebrava de linha no meio do combo e o aviso do mural ocupava quatro linhas. Separei Flow confirmado, fichas e sequência aberta. O arco fica abaixo dos pés e continua aceitando arraste. Reduzi mensagens duplicadas e substituí formatação contínua de pulso e temporizador por tabelas discretas.
+- A largada agora oferece o toque na claraboia. As dicas de ponte, barreira e tanque consultam a pista da volta. Conferi os 65 percursos distintos no [teste das indicações](game/src/ui/parkour-cues.test.ts). A separação entre modalidade e velocidade foi ajustada após inspeção do teste responsivo.
+- Windows, Node 22.23.5. Typecheck, lint, 206 testes em 31 arquivos, seleção de 31, build e orçamento de 2.200.586 B passaram. Aviso de tamanho do vendor-three. QA Chromium padrão, oito tamanhos e as três rotas do M0b passaram. Leitura humana em cinco segundos continua N/D.
+
 ## M0 · gestos iniciados no aviso de manobra — 2026-12-31
 
 - O aviso interrompia o controle da pista. Unifiquei a captura e preservei o atalho de toque curto enquanto o aviso está ativo. Um movimento lateral pode preceder o salto sem encerrar a oportunidade e sem converter direção em ação vertical.
