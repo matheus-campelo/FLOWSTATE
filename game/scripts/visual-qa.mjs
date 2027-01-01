@@ -21,6 +21,7 @@
 
 import { spawn } from 'node:child_process';
 import { checkLayouts } from './layout-qa.mjs';
+import { checkMoves } from './moves-qa.mjs';
 import { checkTrial } from './m0b-qa.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -742,9 +743,10 @@ async function main() {
       return;
     }
 
-    if (trial) {
-      await checkTrial({
-        cdp, dir: path.join(ARTIFACTS_DIR, 'm0b'), width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT,
+    if (trial || process.argv.includes('--moves')) {
+      const check = trial ? checkTrial : checkMoves;
+      await check({
+        cdp, dir: path.join(ARTIFACTS_DIR, trial ? 'm0b' : 'moves'), width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT,
         capture: async file => {
           await waitForRafFrames(cdp, 2);
           writePngFromBase64(file, await capturePngBase64(cdp));
@@ -752,7 +754,7 @@ async function main() {
       });
       const errors = [...consoleErrors, ...exceptions, ...logErrors];
       if (errors.length) throw new Error(errors.join('\n'));
-      console.log('M0b PASS');
+      console.log(trial ? 'M0b PASS' : 'Moves PASS');
       return;
     }
 

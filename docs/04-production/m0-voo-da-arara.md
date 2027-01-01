@@ -38,6 +38,15 @@ A câmera usa o campo de visão e a proporção real da área de jogo para limit
 - No ensaio de 31/12 com Chromium no Windows, o atleta soma 7.152 triângulos com contorno e 15 chamadas de desenho. O pico nas capturas 08–24 foi de 78.144 triângulos e 92 chamadas. O ensaio de tempo separado em alta retornou p95 de 14,0 ms em 30 quadros da partida. O valor é de desktop, sem validade para o gate em aparelho.
 - Para repetir as poses, usar `node game/scripts/visual-qa.mjs` após o build. As capturas 02–04 agora avançam 38, 20, 10 e 8 passos entre os comandos, sem depender da taxa de quadros. A 06 usa a posição fixa após 8 passos. A 07 é uma simulação do pôster. Usar `--native-gl --timing` separadamente para o tempo do navegador. `FLOWSTATE_QA_BUILD` e `FLOWSTATE_QA_OUTPUT` permitem apontar para uma compilação de referência e sua pasta de evidências, relativas a `game/`.
 
+### Apoios e saídas · 31/12/2026
+
+Na claraboia, a mão de dentro busca o vidro pelo centro do obstáculo. No corrimão, os dois pés se alinham à barra. Na tirolesa, os braços seguram o cabo e os joelhos recolhem. O contato considera a inclinação da pista. A câmera desvia do poste da tirolesa e baixa para passar sob a cobertura do mercado. Em movimento reduzido esses deslocamentos extras ficam desligados.
+
+As saídas permitem escolher entre ganhar altura com o salto e descer com um rolamento. A saída automática agora usa o metro final do trilho inclusive ao acelerar ou entrar tarde. Um gesto para baixo antes do encaixe não dispara o rolamento ao fim da barra.
+
+- Os [testes de pose](../../game/src/character/arara-athlete.test.ts) medem a geometria dos dois atletas, com e sem animação em degraus. O limite de penetração no piso é de 1,8 cm. O limite para o topo do corpo no deslize é de 1,22 m. Os testes de apoio usam pontos locais de sola e mão. Não medem o contorno expandido no shader.
+- Depois do build, `node game/scripts/visual-qa.mjs --native-gl --moves` percorre uma linha contínua com toque, sem teleporte. Grava em `game/qa-artifacts/moves/` o ponto de vista do jogador e o perfil de inspeção na claraboia (21,07 m), no corrimão (36 m), no mercado (79,7 m) e na tirolesa (96 m). Referência de comparação em `35e35f9`. A câmera de perfil é exclusiva do ensaio.
+
 ### Métricas históricas verificadas em proxy headless (31/12/2026)
 
 | Verificação | Resultado medido | Orçamento / Contrato |

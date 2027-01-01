@@ -73,7 +73,6 @@ function makeCourse(): AraraCourse {
  */
 export class M0bLine {
   readonly course = makeCourse();
-  readonly railEnd = RAIL_END;
   readonly railHeight = RAIL_HEIGHT;
   ticks = 0;
   onBoard = false;

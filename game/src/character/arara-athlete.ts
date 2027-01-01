@@ -204,6 +204,11 @@ export class AraraAthlete {
   private readonly surfSnowRig: SurfSnowRig;
   private readonly geometries: T.BufferGeometry[] = [];
   private readonly meshes: T.Mesh[] = [];
+  private readonly soleNormal = new T.Vector3();
+  private readonly hipNormal = new T.Vector3();
+  private readonly inverseRotation = new T.Quaternion();
+  private readonly grip = new T.Vector3();
+  private readonly armStart = new T.Quaternion();
   private modality: ModalityId = 'parkour';
   private stepped = true;
   private outlineEnabled = true;
@@ -443,6 +448,11 @@ export class AraraAthlete {
       }
     }
 
+    this.forearms[0]!.name = 'forearm-left';
+    this.forearms[1]!.name = 'forearm-right';
+    this.shoes[0]!.name = 'ankle-left';
+    this.shoes[1]!.name = 'ankle-right';
+
     // Consolida todos os contornos inverted-hull numa única SkinnedMesh (1 DC para todo o contorno).
     this.root.updateMatrixWorld(true);
     const outlineParts: T.BufferGeometry[] = [];
@@ -519,6 +529,7 @@ export class AraraAthlete {
   }
 
   setSteppedAnimation(enabled: boolean): void {
+    if (this.stepped === enabled) return;
     this.stepped = enabled;
     this.steppedBucket = -1;
   }
@@ -575,6 +586,7 @@ export class AraraAthlete {
     if (explicitPose) return explicitPose;
     if (a.motion === 'wall') return 'wall_run';
     if (a.motion === 'vault') return 'vault';
+    if (a.motion === 'grind' || a.motion === 'zip') return 'grind';
     if (a.motion === 'slide') return 'slide';
     if (a.motion === 'jump') return 'jump';
     if (a.motion === 'fall' || a.stumble > 0.15) return 'stumble';
@@ -612,12 +624,17 @@ export class AraraAthlete {
     const wallKick = activePose === 'wall_kick';
     const air = activePose === 'jump';
     const vault = activePose === 'vault';
+    const along = a.local - a.vaultCenterS;
+    const contact = vault ? T.MathUtils.smoothstep(along, -1.7, -1.39)
+      * (1 - T.MathUtils.smoothstep(along, 1.06, 3.35)) : 0;
+    const plant = vault ? 1 - T.MathUtils.smoothstep(Math.abs(along), 1.1, 1.54) : 0;
     const flip = activePose === 'flip';
-    const grind = activePose === 'grind';
+    const cable = activePose === 'grind' && a.motion === 'zip';
+    const grind = activePose === 'grind' && !cable;
     const roll = activePose === 'roll';
     const stumble = activePose === 'stumble';
     const qteSig = activePose === 'qte_signature';
-    const slideAmt = activePose === 'slide' ? Math.max(0.75, clamp(a.slide * 12, 0, 1)) : 0;
+    const sliding = activePose === 'slide';
 
     this.material.opacity = fade;
     this.outlineMesh.visible = this.outlineEnabled && outline && fade > 0.9;
@@ -627,7 +644,9 @@ export class AraraAthlete {
     const x = road + a.x;
     const y = a.y - s * SLOPE;
     this.root.position.set(x, y, -s);
-    const facing = Math.atan((center(s + 2) - road) / 2 + a.vx / Math.max(1, a.speed));
+    const facing = grind || cable || vault
+      ? Math.atan(center(s + 0.5) - center(s - 0.5))
+      : Math.atan((center(s + 2) - road) / 2 + a.vx / Math.max(1, a.speed));
     this.root.rotation.y = -facing;
 
     const speedNorm = clamp((a.speed - 12) / 14, 0, 1);
@@ -639,14 +658,23 @@ export class AraraAthlete {
           ? clamp(-a.vx * 0.06, -0.35, 0.35)
           : clamp(-a.vx * 0.045, -0.42, 0.42);
 
-    let hipY = 0.919 - 0.036 * Math.cos(cycle * 2 - Math.PI * 0.5) - slideAmt * 0.698 - 0.21 * a.impact;
-    let hipRx = slideAmt * 0.56;
+    let hipY = 0.919 - 0.036 * Math.cos(cycle * 2 - Math.PI * 0.5) - 0.21 * a.impact;
+    let hipRx = 0;
     let hipRy = -0.152 * Math.cos(cycle);
-    const hipRz = lean;
-
-    if (vault) {
-      hipY = 0.95;
-      hipRx = -0.36;
+    const hipRz = sliding || grind || cable || roll || vault ? 0 : lean;
+    if (sliding) {
+      // Perna estendida, outra recolhida. O peito e a bolsa passam
+      // pela abertura de 1,25 m e o braço de trás amortece o apoio.
+      hipY = 0.257;
+      hipRx = 0.46;
+      hipRy = 0.52;
+    } else if (vault) {
+      // O tronco atravessa a claraboia a uma altura determinada pelo vidro.
+      // O arco da simulação continua livre para o impulso opcional de saída.
+      const push = T.MathUtils.smoothstep(along, -1.7, -1.39);
+      const exit = T.MathUtils.smoothstep(along, 0.6, 3.6);
+      hipY = 0.96 + 0.42 * push * (1 - exit) - a.y;
+      hipRx = 0;
       hipRy = 0;
     } else if (flip) {
       hipY = 0.94;
@@ -654,18 +682,21 @@ export class AraraAthlete {
       hipRy = spinDirection * Math.PI * 2 * clamp(actionTime / 0.38, 0, 1);
     } else if (roll) {
       hipRx = -Math.PI * 2 * clamp(actionTime / 0.32, 0, 1);
-      hipY = 0.66 - 0.32 * Math.cos(hipRx - 1.19);
+      const shoulder = Math.max(0, -Math.cos(hipRx - 1.19));
+      hipY = 0.69 - 0.32 * Math.cos(hipRx - 1.19) + 0.12 * shoulder ** 4;
       hipRy = 0.08;
+    } else if (cable) {
+      hipY = -0.142;
+      hipRy = 0.02;
     } else if (grind) {
-      hipY = 0.72;
-      hipRx = 0.12;
-      hipRy = 1.05;
+      hipY = 0.86 + 0.02 * Math.sin(poseTime * 10);
+      hipRy = 1.27;
     } else if (qteSig) {
       hipY = 0.96;
       hipRx = -0.18;
       hipRy = 0.28;
     } else if (stumble) {
-      hipY = 0.82;
+      hipY = 0.872;
       hipRx = 0.22;
       hipRy = Math.sin(poseTime * 16) * 0.32;
     }
@@ -673,11 +704,18 @@ export class AraraAthlete {
     this.hips.position.set(wall ? -0.38 : 0, hipY, 0);
     this.hips.rotation.set(hipRx, hipRy, hipRz);
 
-    let torsoRx = air ? -0.39 : slideAmt > 0 ? 0.47 : -0.56 - 0.111 * speedNorm - a.impact * 0.33;
+    let torsoRx = air ? -0.39 : -0.56 - 0.111 * speedNorm - a.impact * 0.33;
     let torsoRy = Math.cos(cycle) * 0.48;
-    const torsoRz = -lean * 0.23;
-    if (vault) {
-      torsoRx = -0.82;
+    const torsoRz = vault ? -a.vaultSide * 0.93 * contact
+      : cable || sliding ? 0 : -lean * 0.23;
+    if (sliding) {
+      torsoRx = 0.36;
+      torsoRy = -0.56;
+    } else if (cable) {
+      torsoRx = -0.05;
+      torsoRy = 0;
+    } else if (vault) {
+      torsoRx = -0.52 - 0.45 * contact;
       torsoRy = 0;
     } else if (wallKick) {
       torsoRx = -0.45;
@@ -686,8 +724,8 @@ export class AraraAthlete {
       torsoRx = roll ? -1.18 : -0.54;
       torsoRy = 0;
     } else if (grind) {
-      torsoRx = -0.25;
-      torsoRy = -0.35;
+      torsoRx = -0.42;
+      torsoRy = -0.73;
     } else if (stumble) {
       torsoRx = 0.32;
       torsoRy = Math.sin(poseTime * 18) * 0.38;
@@ -698,8 +736,9 @@ export class AraraAthlete {
     this.torso.rotation.set(torsoRx, torsoRy, torsoRz);
 
     const headRx =
-      slideAmt > 0 ? -0.8 : flip || roll ? -0.65 : stumble ? -0.35 : qteSig ? -0.16 : 0.27;
-    this.head.rotation.set(headRx, -torsoRy * 0.55 - facing * 0.25, -lean * 0.33);
+      sliding ? -0.57 : cable ? -0.25 : flip || roll ? -0.65 : stumble ? -0.35 : qteSig ? -0.16 : 0.27;
+    this.head.rotation.set(vault ? 0.52 : headRx, -torsoRy * 0.55 - facing * 0.25,
+      vault ? a.vaultSide * 0.31 * contact : -lean * 0.33);
 
     for (let i = 0; i < 2; i++) {
       const k = i * 2 - 1;
@@ -712,19 +751,30 @@ export class AraraAthlete {
       let armRz = k * (0.34 + Math.max(0, -armRx) * 0.23);
       let forearmRx = strideAngle(forearmArc, step);
 
-      if (slideAmt > 0) {
-        legRx = 1.15 + i * 0.43;
-        calfRx = -0.2;
-        shoeRx = -1.0;
-        armRx = -0.88;
-        forearmRx = 0.29;
+      if (sliding) {
+        legRx = i === 0 ? 1.213 : 1.87;
+        legRz = k * 0.16;
+        calfRx = i === 0 ? -0.25 : -1.87;
+        shoeRx = i === 0 ? -0.34 : -0.51;
+        armRx = i === 0 ? -1.56 : 0.01;
+        armRz = k * (i === 0 ? 0.37 : 0.81);
+        forearmRx = i === 0 ? 0.28 : 0.57;
+      } else if (cable) {
+        legRx = i === 0 ? 1.36 : 0.81;
+        calfRx = i === 0 ? -1.58 : -1.31;
+        shoeRx = 0.23;
+        armRx = -0.05 + k * 0.18;
+        armRz = -k * 2.71;
+        forearmRx = 0.13;
       } else if (vault) {
-        legRx = 1.42;
-        calfRx = -1.72;
-        shoeRx = -0.35;
-        armRx = -1.25;
-        armRz = k * 0.28;
-        forearmRx = 0.18;
+        const inside = k === a.vaultSide;
+        legRx = T.MathUtils.lerp(legRx, inside ? 1.38 : 0.69, contact);
+        calfRx = T.MathUtils.lerp(calfRx, inside ? -1.04 : -0.79, contact);
+        legRz = T.MathUtils.lerp(legRz, -a.vaultSide * (inside ? 1.11 : 1.35), contact);
+        shoeRx = T.MathUtils.lerp(shoeRx, inside ? -0.22 : 0.02, contact);
+        armRx = T.MathUtils.lerp(armRx, inside ? 1.17 : -0.68, contact);
+        armRz = T.MathUtils.lerp(armRz, k * (inside ? 0.62 : 1.16), contact);
+        forearmRx = T.MathUtils.lerp(forearmRx, 0.24, contact);
       } else if (flip || roll) {
         legRx = roll ? 1.67 : 0.86 + k * 0.46;
         calfRx = roll ? -2.08 : -1.09 - k * 0.56;
@@ -740,13 +790,9 @@ export class AraraAthlete {
         armRz = k * 0.65;
         forearmRx = 0.45;
       } else if (grind) {
-        legRx = i === 0 ? 0.68 : -0.45;
-        legRz = k * 0.22;
-        calfRx = i === 0 ? -0.78 : -0.52;
-        shoeRx = 0.15;
-        armRx = -0.15;
-        armRz = k * 1.18;
-        forearmRx = 0.22;
+        armRx = -0.07 + k * 0.42;
+        armRz = k * 1.32 + Math.sin(poseTime * 9) * 0.11;
+        forearmRx = 0.24;
       } else if (qteSig) {
         legRx = i === 0 ? 1.15 : -0.45;
         calfRx = i === 0 ? -1.28 : -0.28;
@@ -776,26 +822,105 @@ export class AraraAthlete {
         forearmRx = i === 1 ? 0.87 : 0.52;
       }
 
-      this.legs[i]!.rotation.set(legRx, 0, legRz, 'XYZ');
-      this.calves[i]!.rotation.x = calfRx;
-      this.shoes[i]!.rotation.set(shoeRx, 0, 0);
-      this.arms[i]!.rotation.set(armRx, 0, armRz);
+      if (grind) {
+        // A altura da barra na simulação é o centro. A face superior
+        // da pintura branca fica a 10 cm e a sola a 14,3 cm do tornozelo.
+        const z = -0.269 * k;
+        const ankleY = 0.1 + 0.143 + z * SLOPE;
+        const sin = Math.sin(hipRy), cos = Math.cos(hipRy);
+        this.plantFoot(i, 0.05 * cos - z * sin - k * 0.115, hipY - ankleY,
+          0.05 * sin + z * cos, -0.15, -Math.atan(SLOPE));
+      } else {
+        this.legs[i]!.rotation.set(legRx, 0, legRz, vault ? 'ZXY' : 'XYZ');
+        this.calves[i]!.rotation.x = calfRx;
+        this.shoes[i]!.rotation.set(shoeRx, 0, 0);
+      }
+      this.arms[i]!.rotation.set(armRx, 0, armRz, 'XYZ');
       this.forearms[i]!.rotation.x = forearmRx;
+      if (plant > 0 && k === a.vaultSide) {
+        const z = clamp(along - 0.08, -0.38, 0.28);
+        this.placeHand(i, k * 0.54, 1.026 + z * SLOPE - a.y, z, plant);
+      }
 
       // Fitas da mochila / tranças caem para baixo e ondulam suavemente para trás com a velocidade.
       const vyDrag = clamp(a.vy * 0.022, -0.24, 0.24);
       const flutter = Math.sin(poseTime * 13 + i * 1.7 + cycle * 0.5) * (0.06 + 0.07 * speedNorm);
-      const tailPitch = -0.43 - speedNorm * 0.51 + vyDrag + flutter * 1.4;
+      const tailPitch = sliding && !this.rival ? -2.07 + flutter * 0.56
+        : -0.43 - speedNorm * 0.51 + vyDrag + flutter * 1.4;
       const tailSplay = k * 0.1 + Math.cos(poseTime * 10 + i * 1.9) * 0.065;
       this.tails[i]!.rotation.set(tailPitch, -k * 0.06, tailSplay);
+    }
+
+    if (activePose === 'run' || stumble || sliding) {
+      // Projeta o plano da laje até cada sola sem percorrer a malha.
+      // A correção usa a perna de apoio e não puxa os pés na fase de voo.
+      this.hipNormal.set(0, 1, -SLOPE)
+        .applyQuaternion(this.inverseRotation.copy(this.root.quaternion).invert())
+        .applyQuaternion(this.inverseRotation.copy(this.hips.quaternion).invert());
+      const lowest = Math.min(this.soleY(0), this.soleY(1));
+      if (lowest < 0) this.hips.position.y -= lowest;
     }
 
     this.shadow.visible = Number.isFinite(a.floor) && !wall;
     if (this.shadow.visible) {
       this.shadow.position.set(x + 0.13, a.floor - s * SLOPE + 0.052, -s + 0.05);
-      this.shadow.scale.set(0.62, slideAmt > 0 || roll ? 1.32 : 0.82, 1);
+      this.shadow.scale.set(0.62, sliding || roll ? 1.32 : 0.82, 1);
       this.shadow.material.opacity = (0.43 * fade) / (1 + Math.max(0, a.y - a.floor) * 0.42);
     }
+  }
+
+  /** Vínculo breve da mão com o apoio enquanto o corpo passa por cima. */
+  private placeHand(i: number, x: number, y: number, z: number, strength: number) {
+    const arm = this.arms[i]!;
+    const local = this.grip.set(x, y, z).sub(this.hips.position)
+      .applyQuaternion(this.inverseRotation.copy(this.hips.quaternion).invert())
+      .applyQuaternion(this.inverseRotation.copy(this.torso.quaternion).invert())
+      .sub(arm.position);
+    const upper = 0.316, lower = 0.314;
+    const reach = clamp(local.length(), 0.1, upper + lower);
+    const bend = Math.acos(clamp(
+      (reach * reach - upper * upper - lower * lower) / (2 * upper * lower), -1, 1,
+    ));
+    const pitch = Math.atan2(-local.z, Math.hypot(local.x, local.y)) -
+      Math.atan2(lower * Math.sin(bend), upper + lower * Math.cos(bend));
+    this.armStart.copy(arm.quaternion);
+    arm.rotation.set(pitch, 0, Math.atan2(local.x, -local.y), 'ZXY');
+    arm.quaternion.slerp(this.armStart, 1 - strength);
+    const forearm = this.forearms[i]!;
+    forearm.rotation.x = T.MathUtils.lerp(forearm.rotation.x, bend, strength);
+  }
+
+  private soleY(i: number): number {
+    const lower = this.soleNormal.copy(this.hipNormal);
+    const leg = this.legs[i]!, shin = this.calves[i]!, shoe = this.shoes[i]!;
+    let height = this.hips.position.y + leg.position.x * lower.x;
+    lower.applyQuaternion(this.inverseRotation.copy(leg.quaternion).invert());
+    height += shin.position.y * lower.y;
+    lower.applyQuaternion(this.inverseRotation.copy(shin.quaternion).invert());
+    height += shoe.position.y * lower.y;
+    lower.applyQuaternion(this.inverseRotation.copy(shoe.quaternion).invert());
+    const x = Math.abs(lower.x), y = lower.y, z = lower.z;
+    // Suporte da sola elipsoidal e das faixas salientes sob a ponta.
+    const sole = -0.113 * y - 0.056 * z -
+      Math.sqrt(0.010816 * x * x + 0.0009 * y * y + 0.0484 * z * z);
+    const grip = -0.149 * y - 0.062 * x - (z > 0 ? 0.17 : -0.05) * z;
+    return height + Math.min(sole, grip);
+  }
+
+  /** IK de dois segmentos no espaço local da bacia, com joelho apontando para frente. */
+  private plantFoot(i: number, dx: number, down: number, dz: number, yaw: number, pitch: number) {
+    const vertical = Math.hypot(dx, down);
+    const reach = clamp(Math.hypot(vertical, dz), 0.08, 0.825);
+    const thigh = 0.418, shin = 0.408;
+    const bend = Math.acos(clamp(
+      (reach * reach - thigh * thigh - shin * shin) / (2 * thigh * shin), -1, 1,
+    ));
+    const lift = Math.atan2(-dz, vertical) +
+      Math.atan2(shin * Math.sin(bend), thigh + shin * Math.cos(bend));
+    const spread = Math.atan2(dx, down);
+    this.legs[i]!.rotation.set(lift, 0, spread, 'ZXY');
+    this.calves[i]!.rotation.x = -bend;
+    this.shoes[i]!.rotation.set(bend - lift, yaw, -spread + pitch, 'XYZ');
   }
 
   /** Encaixe temporário do M0b. A prancha se aproxima rolando no mesmo
@@ -848,18 +973,7 @@ export class AraraAthlete {
       const ankleY = (rig.boardPivot.position.y + 0.045) * scale + 0.143 - ankleZ * Math.sin(pitch);
       const dx = 0.049 * cos - ankleZ * sin - k * 0.115;
       const dz = 0.049 * sin + ankleZ * cos;
-      const vertical = Math.hypot(dx, height - ankleY);
-      const reach = clamp(Math.hypot(vertical, dz), 0.08, 0.825);
-      const thigh = 0.418, shin = 0.408;
-      const bend = Math.acos(clamp(
-        (reach * reach - thigh * thigh - shin * shin) / (2 * thigh * shin), -1, 1,
-      ));
-      const lift = Math.atan2(-dz, vertical) +
-        Math.atan2(shin * Math.sin(bend), thigh + shin * Math.cos(bend));
-      const spread = Math.atan2(dx, height - ankleY);
-      this.legs[i]!.rotation.set(lift, 0, spread, 'ZXY');
-      this.calves[i]!.rotation.x = -bend;
-      this.shoes[i]!.rotation.set(bend - lift, -0.24 * (k + 1), -spread + pitch, 'XYZ');
+      this.plantFoot(i, dx, height - ankleY, dz, -0.24 * (k + 1), pitch);
       this.arms[i]!.rotation.set(0.1 + k * (0.46 - carve), 0, width * k + balance - carve * 0.76);
       this.forearms[i]!.rotation.x = 0.41 + k * 0.11 + 0.24 * tuck;
     }

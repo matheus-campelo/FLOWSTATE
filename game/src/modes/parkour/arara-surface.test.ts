@@ -163,6 +163,48 @@ describe('Voo da Arara · manobras nos pontos de contato', () => {
     }
   });
 
+  it.each(['grind_rail', 'zip_cable'] as const)('acompanha as duas extremidades de %s, inclusive em entrada tardia', kind => {
+    const c = new AraraCourse();
+    c.hazards.splice(0, c.hazards.length, {
+      kind, left: -0.5, right: 0.5, s: 40, depth: 8, y: 0,
+    });
+    const motion = kind === 'grind_rail' ? 'grind' : 'zip';
+    for (const from of [35.95, 39.2, 43.45]) {
+      const a = athlete(from, 0);
+      a.step(c, 14);
+      expect(a.motion).toBe(motion);
+      expect(a.y).toBeCloseTo(kind === 'grind_rail' ? 0.72 : 0.65, 4);
+      for (let i = 0; i < 80 && a.motion === motion; i++) a.step(c, 22);
+      expect(a.motion).toBe('jump');
+      expect(a.distance).toBeGreaterThanOrEqual(44);
+      expect(a.distance - 44).toBeLessThanOrEqual(a.speed / 60 + 1e-6);
+      expect(a.vy).toBeLessThan(0);
+    }
+  });
+
+  it.each(['grind_rail', 'zip_cable'] as const)('só rola ao soltar %s se a descida for intencional', kind => {
+    const c = new AraraCourse();
+    c.hazards.splice(0, c.hazards.length, {
+      kind, left: -0.5, right: 0.5, s: 40, depth: 8, y: 0,
+    });
+    for (const deliberate of [true, false]) {
+      const a = athlete(35.95, 0, 0.55);
+      a.motion = 'jump';
+      a.vy = -3;
+      // Puxar uma vez antes de pousar na barra não deve armar a saída.
+      a.controls.action = 'slide';
+      reach(a, 38, c, 14);
+      expect(a.motion).toBe(kind === 'grind_rail' ? 'grind' : 'zip');
+      if (deliberate) a.controls.action = 'slide';
+      reach(a, deliberate ? 40 : 49, c, 14);
+      expect(a.motion).toBe(deliberate ? 'slide' : 'run');
+      expect(a.combo.chainCount).toBe(deliberate ? 2 : 0);
+      expect(a.combo.totalCashIns).toBe(deliberate ? 0 : 1);
+      reach(a, 54, c, 14);
+      expect(a.combo.totalCashIns).toBe(1);
+    }
+  });
+
   it('uma queda limpa sobre o corrimão mantém a manobra no combo até o pouso após a saída', () => {
     const a = athlete(32.2, -3.2, 0.06);
     a.motion = 'jump';

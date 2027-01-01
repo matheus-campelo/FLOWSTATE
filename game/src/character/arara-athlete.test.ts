@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { Mesh, SkinnedMesh, Vector3 } from 'three';
+import { afterAll, describe, expect, it } from 'vitest';
 
-import { AraraCourse } from '../modes/parkour/arara-course';
+import { AraraCourse, courseAt } from '../modes/parkour/arara-course';
 import { Athlete } from '../modes/parkour/arara-race';
+import { SLOPE } from '../render/arara-mesh';
 import { SurfaceMaps } from '../render/surface-maps';
 import { AraraAthlete, type AthletePose } from './arara-athlete';
 
@@ -108,5 +110,116 @@ describe('AraraAthlete', () => {
 
     avatar.dispose();
     maps.dispose();
+  });
+});
+
+const maps = new SurfaceMaps();
+const v = new Vector3();
+
+function silhouette(rig: AraraAthlete, skylight = false) {
+  // Medir os vértices pintados no plano inclinado da laje, sem o contorno
+  // expandido pelo shader. Esta travessia é exclusiva do teste.
+  let low = Infinity, high = -Infinity;
+  rig.hips.traverse(node => {
+    if (!(node instanceof Mesh) || node instanceof SkinnedMesh) return;
+    const vertices = node.geometry.getAttribute('position');
+    for (let i = 0; i < vertices.count; i++) {
+      v.fromBufferAttribute(vertices, i).applyMatrix4(node.matrixWorld);
+      if (skylight && Math.abs(v.z + 21) > 0.8) continue;
+      const h = v.y - v.z * SLOPE;
+      low = Math.min(low, h);
+      high = Math.max(high, h);
+    }
+  });
+  return { low, high };
+}
+
+function point(rig: AraraAthlete, name: string, y: number, z: number) {
+  rig.root.getObjectByName(name)!.localToWorld(v.set(0, y, z));
+  return rig.root.worldToLocal(v);
+}
+
+afterAll(() => maps.dispose());
+
+describe.each([false, true])('Contatos do atleta · rival %s', rival => {
+  const rig = new AraraAthlete(maps, rival);
+  afterAll(() => rig.dispose());
+
+  it('mantém o desenho no orçamento inclusive com contorno', () => {
+    rig.setOutlineEnabled(true);
+    expect(rig.getTriangleCount()).toBeLessThanOrEqual(8000);
+    expect(rig.getDrawCallCount()).toBeLessThanOrEqual(15);
+  });
+
+  it.each(['run', 'slide', 'roll', 'stumble'] as const)('preserva o piso em %s', pose => {
+    const a = new Athlete(() => {});
+    a.motion = pose === 'slide' || pose === 'roll' ? 'slide' : 'run';
+    a.speed = 16;
+    let low = Infinity, high = -Infinity;
+    for (const stepped of [false, true]) {
+      rig.setSteppedAnimation(stepped);
+      for (const vx of [-11, 0, 11]) {
+        a.vx = vx;
+        for (let i = 0; i <= (pose === 'roll' ? 20 : 38); i++) {
+          const t = i / 60;
+          a.time = 10 + t;
+          a.distance = 76.5 + t * a.speed;
+          a.slide = Math.max(0.01, 0.62 - t);
+          rig.pose(a, a.local, 1, true, pose, 10);
+          rig.root.updateMatrixWorld(true);
+          const height = silhouette(rig);
+          low = Math.min(low, height.low);
+          high = Math.max(high, height.high);
+        }
+      }
+    }
+    expect(low).toBeGreaterThan(-0.018);
+    expect(low).toBeLessThan(0.06);
+    if (pose === 'slide') expect(high).toBeLessThan(1.22);
+  });
+
+  it('apoia as duas solas no trilho e as duas mãos no cabo', () => {
+    const a = new Athlete(() => {});
+    for (const motion of ['grind', 'zip'] as const) {
+      a.motion = motion;
+      for (let i = 0; i < 24; i++) {
+        a.distance = (motion === 'grind' ? 33 : 93) + i * 0.25;
+        a.time = a.distance / 15;
+        rig.pose(a, a.local, 1);
+        rig.root.updateMatrixWorld(true);
+        for (const side of ['left', 'right']) {
+          const p = motion === 'grind'
+            ? point(rig, 'ankle-' + side, -0.143, -0.05)
+            : point(rig, 'forearm-' + side, -0.314, 0);
+          const surface = motion === 'grind' ? 0.10 : 1.58 - 0.65;
+          expect(Math.abs(p.x)).toBeLessThan(0.02);
+          expect(Math.abs(p.y - p.z * SLOPE - surface)).toBeLessThan(0.036);
+        }
+      }
+    }
+  });
+
+  it('planta a mão de dentro no vidro, pelos dois lados, sem enterrar a perna', () => {
+    for (const x of [-1.2, 1.2]) {
+      const a = new Athlete(() => {});
+      a.distance = 19.5;
+      a.controls.target = a.x = x;
+      a.controls.gesture = 'tap';
+      let hits = 0;
+      for (let i = 0; i < 10; i++) {
+        a.step(courseAt(42, 0), 14);
+        expect(a.motion).toBe('vault');
+        rig.pose(a, a.local, 1, true, 'vault');
+        rig.root.updateMatrixWorld(true);
+        expect(silhouette(rig, true).low).toBeGreaterThan(0.91);
+        if (Math.abs(a.distance - 21) > 0.4) continue;
+        const hand = point(rig, x < 0 ? 'forearm-right' : 'forearm-left', -0.314, 0);
+        expect(Math.abs(x + hand.x)).toBeLessThan(1.4);
+        expect(Math.abs(hand.z - a.distance + 21)).toBeLessThan(0.4);
+        expect(Math.abs(a.y + hand.y - hand.z * SLOPE - 1.026)).toBeLessThan(0.02);
+        hits++;
+      }
+      expect(hits).toBeGreaterThan(1);
+    }
   });
 });

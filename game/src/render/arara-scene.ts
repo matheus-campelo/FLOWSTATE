@@ -150,6 +150,13 @@ const SNOW_RAIL_CAP = 20;
 const SNOW_HAZARD_CAP = 40;
 const SNOW_SHORTCUT_CAP = 12;
 const SNOW_COLLECTIBLE_CAP = 96;
+// Depois que a cabeça cruza o vão, a cobertura opaca só bloquearia a câmera.
+// Usar o mesmo recorte na volta inicial e nas instâncias procedurais.
+function behindCamera(h: Hazard, delta: number): boolean {
+  const clearance = h.kind === 'awning' || h.kind === 'pipe' ? 0.16 : 3.9;
+  return delta < -0.5 * h.depth - clearance;
+}
+
 const PROC_KINDS: readonly PropKind[] = [
   'vault',
   'tank',
@@ -638,6 +645,8 @@ export class AraraScene {
   debugPose: DebugPose | null = null;
   reduced = false;
   private onWall = 0;
+  private onCable = 0;
+  private duck = 0;
   private qteZoom = 0;
   private abyssBlend = 0;
   private camX = 0;
@@ -1007,7 +1016,7 @@ export class AraraScene {
   reset() {
     this.prevTime = -1;
     this.debugPose = null;
-    this.onWall = 0;
+    this.onWall = this.onCable = this.duck = 0;
     this.qteZoom = 0;
     this.abyssBlend = 0;
     this.camX = 0;
@@ -1499,18 +1508,13 @@ export class AraraScene {
     this.snowboardScenery.syncSegment(this.snowSegmentData);
   }
 
-  private resolveAthletePose(a: Athlete, isPlayer: boolean): AthletePose {
+  private resolveAthletePose(a: Athlete, isPlayer: boolean): AthletePose | undefined {
     if (isPlayer && this.transientPose !== null && a.time <= this.transientPoseUntil) {
       const rolling = this.transientPose === 'roll';
       if (rolling ? a.motion === 'slide' : a.motion === 'jump') return this.transientPose;
     }
-    if (a.motion === 'wall') return 'wall_run';
-    if (a.motion === 'vault') return 'vault';
-    if (a.motion === 'grind' || a.motion === 'zip') return 'grind';
-    if (a.motion === 'slide') return 'slide';
-    if (a.motion === 'fall' || a.stumble > 0.15) return 'stumble';
-    if (a.motion === 'jump') return 'jump';
-    return 'run';
+    // O rig resolve a locomoção permanente. A cena só fornece a manobra transitória.
+    return undefined;
   }
 
   private frameCamera(race: AraraRace, dt: number, transitionQteActive = false) {
@@ -1520,6 +1524,10 @@ export class AraraScene {
     const portrait = clamp((1 - this.cam.aspect) * 2, 0, 1);
     const ease = this.prevTime < 0 ? 1 : 1 - Math.exp(-dt * 10);
     this.onWall += ((a.motion === 'wall' ? 1 : 0) - this.onWall) * ease;
+    this.onCable += ((a.motion === 'zip' ? 1 : 0) - this.onCable) * ease;
+    this.duck += ((a.motion === 'slide' && !this.trial?.onBoard ? 1 : 0) - this.duck) * ease;
+    const cable = this.onCable * motion;
+    const duck = this.duck * motion;
     this.qteZoom += ((a.qte.active || transitionQteActive ? 1 : 0) - this.qteZoom) * ease;
     const nearAbyss = clamp(Math.min(s - 48, 104 - s) / 6, 0, 1) *
       clamp(Math.min(a.x - ABYSS_LEFT + 2.3, ABYSS_RIGHT + 3.05 - a.x) / 1.25, 0, 1);
@@ -1535,11 +1543,12 @@ export class AraraScene {
     const curve = clamp((center(s + 9) - road) / 9, -0.35, 0.35);
     const skating = this.trial ? clamp((s - DROP_S + 7) * 0.066, 0, 1) * motion : 0;
     const track = this.trial?.grindS ? clamp(Math.min(s - this.trial.grindS, 250 - s) / 6, 0, 1) : 0;
-    const orbit = skating * (0.166 + 0.181 * track);
+    const orbit = skating * (0.166 + 0.181 * track)
+      + cable * clamp(a.x * 0.28, -0.42, 0.42) - duck * 0.19;
     const back = 4.72 + portrait * 0.54 + start * 0.42 + 0.16 * wall - qte * 0.18 +
       abyss * 0.18 - skating * 0.59;
     const lateral = a.x * 0.93 - start * 0.92 - wall * 1.18 - (curve * 0.69 + orbit) * back;
-    const height = a.y < 0 ? a.y : a.y * (0.68 + 0.32 * wall);
+    const height = (a.y < 0 ? a.y : a.y * (0.68 + 0.32 * wall)) - cable * 0.62;
     this.camX += (lateral - this.camX) * ease;
     this.camY += (height - this.camY) * ease;
 
@@ -1554,7 +1563,7 @@ export class AraraScene {
 
     // Limitar pelo ângulo projetado evita cortar o tênis na marquise ou
     // esconder a cabeça atrás do placar no ápice. Sem perseguição da passada.
-    const pitch = 0.198 - skating * 0.042 + wall * 0.187 + abyss * 0.047 + Math.max(0, this.camY) * 0.021;
+    const pitch = 0.198 - duck * 0.105 - skating * 0.042 + wall * 0.187 + abyss * 0.047 + Math.max(0, this.camY) * 0.021;
     const yaw = orbit + curve * 0.64 + wall * 0.111 - start * 0.016 + clamp(a.vx * 0.006, -0.05, 0.05);
     const tanHalf = Math.tan(this.cam.fov * Math.PI / 360);
     const maxSide = back * this.cam.aspect * tanHalf * 0.62;
@@ -1562,8 +1571,8 @@ export class AraraScene {
     const cx = clamp(this.camX, aim - maxSide, aim + maxSide);
     const forward = back * Math.cos(yaw) + (a.x - cx) * Math.sin(yaw);
     const cy = clamp(
-      2.97 - 0.49 * skating + this.camY + wall * 1.03 + abyss * 0.38 - 0.085 * a.impact * motion,
-      a.y + 2.16 + forward * Math.tan(pitch - Math.atan(0.56 * tanHalf)),
+      2.97 - 0.49 * skating - 0.97 * duck + this.camY + wall * 1.03 + abyss * 0.38 - 0.085 * a.impact * motion,
+      a.y + 2.16 - 0.78 * cable - 0.85 * duck + forward * Math.tan(pitch - Math.atan(0.56 * tanHalf)),
       a.y + forward * Math.tan(pitch + Math.atan(0.64 * tanHalf)),
     );
     this.cam.position.set(road + cx, cy, back);
@@ -1788,7 +1797,7 @@ export class AraraScene {
         const h = course.hazards[i]!;
         const worldS = h.s + lapStartS;
         const z = worldS - s;
-        if (z < -3.9 - h.depth * 0.5 || z > far) continue;
+        if (behindCamera(h, z) || z > far) continue;
 
         if ((h.kind === 'bounce_awning' || h.kind === 'awning') && bounceIdx < BOUNCE_CAPACITY) {
           const w = h.right - h.left;
@@ -2237,7 +2246,7 @@ export class AraraScene {
       }
 
       part.mesh.visible = z < far && part.end + offset * LENGTH > s - 9 && matchesVariant;
-      if (part.obstacle && part.obstacle.s + part.obstacle.depth * 0.5 + offset * LENGTH < s - 3.9) {
+      if (part.obstacle && behindCamera(part.obstacle, part.obstacle.s + offset * LENGTH - s)) {
         part.mesh.visible = false;
       }
       if (part.mesh.visible) {

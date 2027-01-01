@@ -165,7 +165,10 @@ export class Athlete {
   private ttl = 0;
   private bonus = 0;
   private vault = 0;
-  private railLeft = 0;
+  // Referência de contato da animação. Permanece estável mesmo em movimento lateral.
+  vaultCenterS = 0;
+  vaultSide: -1 | 1 = 1;
+  private railEndS = 0;
   private railY = 0;
   private railX = 0;
   private activeRailKind: 'grind' | 'zip' = 'grind';
@@ -331,8 +334,9 @@ export class Athlete {
     this.tankClearance.fill(Infinity);
     this.ttl = 0;
     this.bonus = 0;
-    this.vault = 0;
-    this.railLeft = 0;
+    this.vault = this.vaultCenterS = 0;
+    this.vaultSide = 1;
+    this.railEndS = 0;
     this.railY = 0;
     this.railX = 0;
     this.activeRailKind = 'grind';
@@ -462,7 +466,7 @@ export class Athlete {
     this.buffered = '';
     this.rollOnLanding = this.spun = false;
     this.slide = 0;
-    this.railLeft = 0;
+    this.railEndS = 0;
 
     if (trickName !== undefined) {
       this.combo.addTrick(trickName, trickPts, this.onBeat);
@@ -562,8 +566,6 @@ export class Athlete {
     }
 
     if (this.motion === 'grind' || this.motion === 'zip') {
-      if (this.trial) this.railLeft = (this.trial.railEnd - this.distance) / Math.max(1, this.speed);
-      else this.railLeft -= simDt;
       this.x += (this.railX - this.x) * 0.35;
       this.y = this.railY;
       this.vy = 0;
@@ -574,16 +576,11 @@ export class Athlete {
         this.applyBoost(2.0, 1.5, name);
         return;
       }
-      if (this.buffered === 'slide' || this.railLeft <= 0) {
-        this.railLeft = 0;
-        this.motion = this.buffered === 'slide' ? 'slide' : 'jump';
-        this.slide = this.buffered === 'slide' ? profile.slideDurationSec : 0;
-        this.buffered = '';
-        this.air = 0.05;
-        this.vy = -2;
-      } else {
-        return;
-      }
+      if (this.buffered !== 'slide') return;
+      this.buffered = '';
+      this.dropFromRail();
+      this.dive();
+      return;
     }
 
     if (this.motion === 'wall') {
@@ -666,10 +663,7 @@ export class Athlete {
         this.eventBus.emit('player:slide', this.evSlide);
         this.signal('slide');
       } else if (this.motion === 'jump') {
-        this.rollOnLanding = !this.trial?.onBoard && this.vy <= 0 && this.y - this.floor <= 1.45;
-        this.vy = -14;
-        this.evSlide.isFastFall = true;
-        this.eventBus.emit('player:slide', this.evSlide);
+        this.dive();
       }
       this.buffered = '';
     }
@@ -683,6 +677,8 @@ export class Athlete {
       if (dz >= -1.65 && dz <= -0.2 && this.x >= h.left - 0.12 && this.x <= h.right + 0.12) {
         setBit(this.crossedBits, i);
         this.vault = 0.36;
+        this.vaultCenterS = h.s;
+        this.vaultSide = this.x > (h.left + h.right) * 0.5 ? -1 : 1;
         this.motion = 'vault';
         this.air = 1;
         this.tapLeft = 0;
@@ -873,6 +869,20 @@ export class Athlete {
     this.signal('vault');
   }
 
+  private dive(): void {
+    this.rollOnLanding = !this.trial?.onBoard && this.vy <= 0 && this.y - this.floor <= 1.45;
+    this.vy = -14;
+    this.evSlide.isFastFall = true;
+    this.eventBus.emit('player:slide', this.evSlide);
+  }
+
+  private dropFromRail(): void {
+    this.railEndS = 0;
+    this.motion = 'jump';
+    this.air = 0.05;
+    this.vy = -2;
+  }
+
   private collisions(course: AraraCourse, s: number) {
     for (let i = 0; i < course.hazards.length; i++) {
       if (getBit(this.crossedBits, i)) continue;
@@ -889,14 +899,13 @@ export class Athlete {
         const targetY = this.trial?.railHeight ?? h.y + (h.kind === 'zip_cable' ? 0.65 : 0.72);
         const clearance = this.y - h.y;
         if (this.trial || (clearance >= -0.25 && clearance <= 1.75 && this.vy <= 4)) {
-          if (this.trial) {
-            this.trial.lockRail(this);
-            this.y = targetY;
-          }
+          this.trial?.lockRail(this);
+          this.y = targetY;
+          this.rollOnLanding = false;
           setBit(this.crossedBits, i);
           this.activeRailKind = h.kind === 'zip_cable' ? 'zip' : 'grind';
           this.motion = this.activeRailKind;
-          this.railLeft = Math.max(0.22, (halfD - dz) / Math.max(10, this.speed));
+          this.railEndS = this.distance + halfD - dz;
           this.railY = targetY;
           this.railX = (h.left + h.right) * 0.5;
           this.vy = 0;
@@ -1179,6 +1188,11 @@ export class Athlete {
       this.vx *= 0.25;
     }
 
+    // A aceleração da própria manobra e o tempo dilatado invalidam
+    // uma contagem regressiva calculada com a velocidade da entrada.
+    if ((this.motion === 'grind' || this.motion === 'zip') && this.distance >= this.railEndS) {
+      this.dropFromRail();
+    }
     this.trial?.beforeContact(this);
     this.vertical(course, before, this.local, simDt);
     if (!this.cause) {

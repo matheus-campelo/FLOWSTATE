@@ -6,8 +6,7 @@ import type { Athlete } from '../modes/parkour/arara-race';
 export function parkourCue(a: Athlete, course: AraraCourse): string {
   const s = a.local;
   if (a.motion === 'wall') return s >= 75 ? '↑  Salte no bico da arara' : 'Prepare o salto';
-  if (a.motion === 'grind') return '↑  Salte do corrimão';
-  if (a.motion === 'zip') return '↑  Solte o cabo';
+  if (a.motion === 'grind' || a.motion === 'zip') return '↑  Salte   ·   ↓  Role';
   if (a.motion === 'vault') return '↑  Salte para continuar';
   if (a.motion === 'jump') {
     if (a.distance < 33 && a.vy > 0) return '←  Gire no ar  →';

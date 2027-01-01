@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · contato das manobras e escolha na saída do trilho — 2026-12-31
+
+- Corrimão e cabo passam a soltar o atleta no metro físico da ponta. Aceleração ou entrada tardia estendiam o apoio no ar. Um gesto para baixo durante o apoio agora emenda a descida ao rolamento perto do chão. No M0b, o skate usa o mesmo fim físico sem o rolamento.
+- Mão no vidro, solas alinhadas no corrimão, braços no cabo, rasteira e rolamento acima do piso. A câmera desvia do poste e passa por baixo do toldo. [Reprodução em quatro pares de vistas](docs/04-production/m0-voo-da-arara.md#apoios-e-saídas--31122026).
+- Windows local. Typecheck, lint, 225 testes em 31 arquivos, seleção de 31 de solvabilidade, build e orçamento de 2.203.669 B passaram. Vite avisa sobre o tamanho de Three.js. Chromium com GL nativo passou em 24 capturas, 8 vistas de apoio, 3 linhas M0b e 8 tamanhos de tela. Celulares e validação humana pendentes.
+
 ## M0 · placar e leitura do percurso — 2026-12-31
 
 - O placar quebrava de linha no meio do combo e o aviso do mural ocupava quatro linhas. Separei Flow confirmado, fichas e sequência aberta. O arco fica abaixo dos pés e continua aceitando arraste. Reduzi mensagens duplicadas e substituí formatação contínua de pulso e temporizador por tabelas discretas.

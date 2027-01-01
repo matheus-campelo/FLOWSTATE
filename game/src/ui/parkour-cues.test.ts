@@ -16,6 +16,14 @@ describe('Indicações da pista', () => {
     expect(parkourCue(a, course)).not.toContain('claraboia');
   });
 
+  it('indica as duas saídas do corrimão e da tirolesa', () => {
+    const a = new Athlete(() => {});
+    for (const motion of ['zip', 'grind'] as const) {
+      a.motion = motion;
+      expect(parkourCue(a, courseAt(42, 0))).toMatch(/↑.*Salte.*↓.*Role/);
+    }
+  });
+
   it('aponta sempre para o lado em que há ponte e só pede desvio se houver tanque à frente', () => {
     const a = new Athlete(() => {});
     const sides = new Set<string>();
