@@ -6,6 +6,7 @@
   font-display: swap;
 }
 .arara {
+  --poster: url('/arara/ui_capa.webp');
   --display: italic 800 1em Veloz, system-ui, Arial, sans-serif;
   --gold: #ffdb23;
   --cyan: #42ffde;
@@ -82,7 +83,7 @@
   z-index: -1;
 }
 .cover:before {
-  background: url('/arara/ui_capa.webp') 65% 45% / cover no-repeat;
+  background: var(--poster) 65% 45% / cover no-repeat;
 }
 .cover:after {
   background:
@@ -782,7 +783,7 @@
   background:
     linear-gradient(102deg, #10254e 10%, #10224bdb 42%, transparent 68%),
     linear-gradient(0deg, #10234a 0%, transparent 30%),
-    url('/arara/ui_capa.webp') 13% 16% / 155% auto no-repeat;
+    var(--poster) 13% 16% / 155% auto no-repeat;
 }
 .sheet:not([data-screen='gameover']) .panel-head {
   padding-right: 64px;

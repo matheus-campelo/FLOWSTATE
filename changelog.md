@@ -1,5 +1,10 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · pôster único no HTML offline — 2026-12-31
+
+- Capa e resultados passam a compartilhar a imagem pelo CSS. No build standalone da corrida padrão, o arquivo caiu de 3.148.088 para 2.595.161 bytes sem recompressão da arte. Medição local sobre `891dcff`, antes de incluir a instrumentação opcional.
+- Oito tamanhos de tela com `FLOWSTATE_QA_HTML` e `--native-gl --layouts` passaram no Chromium do Windows. Conferidos a capa e os dois enquadramentos de resultado.
+
 ## M0 · contato das manobras e escolha na saída do trilho — 2026-12-31
 
 - Corrimão e cabo passam a soltar o atleta no metro físico da ponta. Aceleração ou entrada tardia estendiam o apoio no ar. Um gesto para baixo durante o apoio agora emenda a descida ao rolamento perto do chão. No M0b, o skate usa o mesmo fim físico sem o rolamento.
