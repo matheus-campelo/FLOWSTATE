@@ -35,3 +35,7 @@ Outro problema apareceu nos testes do HUD. O botão do aviso ficava por cima da 
 O aviso agora encaminha o mesmo ponteiro ao controle da pista. O atalho contextual só vale para toque curto, dentro do limite de movimento e enquanto o mesmo aviso segue ativo. Arrastar para o lado preserva a oportunidade de saltar no passo seguinte. Teclado e tecnologia assistiva mantêm a ativação do botão.
 
 `node game/scripts/visual-qa.mjs --native-gl --layouts` repetiu os três gestos em oito tamanhos, incluindo 320 × 568 e 568 × 320. Os 24 casos passaram. A captura 16 do roteiro padrão usa o próprio aviso no mural, com verificação da sequência antes e depois do salto. Estes casos complementam a reprodução controlada e continuam sem um registro do incidente original no dispositivo.
+
+### Captura local opcional · 31/12/2026
+
+O [protocolo em aparelho](testes-em-aparelho.md) permite capturar um trecho real com `?medir=gestos` e reproduzir a interpretação de cada amostra. O ganho foi ensaiado em Chromium com `node game/scripts/visual-qa.mjs --native-gl --report` e novamente com `--m0b`. O teste exporta o JSON pelo próprio botão do jogo e verifica também o caminho sem permissão de cópia. As amostras produzidas pelo navegador em teste continuam sendo sintéticas. O gesto original relatado na issue ainda está indisponível.

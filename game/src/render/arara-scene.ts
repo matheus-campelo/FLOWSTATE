@@ -990,8 +990,8 @@ export class AraraScene {
     return this.pipeline.inspect();
   }
 
-  getMetrics() {
-    this.monitor.fillSnapshot(this.stats);
+  getMetrics(includeHeap = true) {
+    this.monitor.fillSnapshot(this.stats, includeHeap);
     return this.stats;
   }
 

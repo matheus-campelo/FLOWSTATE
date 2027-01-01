@@ -22,6 +22,7 @@
 import { spawn } from 'node:child_process';
 import { checkLayouts } from './layout-qa.mjs';
 import { checkMoves } from './moves-qa.mjs';
+import { checkReport } from './report-qa.mjs';
 import { checkTrial } from './m0b-qa.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -728,6 +729,19 @@ async function main() {
       throw new Error(
         'Timed out waiting for <canvas> and window.__FLOWSTATE_DEBUG__.',
       );
+    }
+
+    if (process.argv.includes('--report')) {
+      await checkReport({
+        cdp, targetUrl, trial, dir: path.join(ARTIFACTS_DIR, trial ? 'report-m0b' : 'report'),
+        wait: count => waitForRafFrames(cdp, count),
+        ready: () => waitForAppReady(cdp),
+        capture: async file => writePngFromBase64(file, await capturePngBase64(cdp)),
+      });
+      const errors = [...consoleErrors, ...exceptions, ...logErrors];
+      if (errors.length) throw new Error(errors.join('\n'));
+      console.log('Report PASS');
+      return;
     }
 
     if (process.argv.includes('--layouts')) {

@@ -35,6 +35,7 @@ import {
 import { localStore, parkourFall, readPreferences, RunResults, savePreferences } from './run-session';
 import { parkourCue, stumbleCue } from './parkour-cues';
 import { view, icon } from './arara-view';
+import { LocalReport } from './local-report';
 import './arara.css';
 
 type Screen = 'title' | 'playing' | 'paused' | 'gameover' | 'settings' | 'help';
@@ -144,6 +145,9 @@ export function playArara(root: HTMLElement, isolated = false) {
   const sfx = new SfxSynth();
   const loop = new FixedLoop({ maxFrameDtSec: 0.12 });
   const input = new AraraInput();
+  const measure = new URLSearchParams(location.search).get('medir');
+  const report = measure === '1' || measure === 'gestos'
+    ? new LocalReport(get('.sheet'), measure === 'gestos', () => scene.getMetrics()) : null;
 
   const place = get('#place'),
     outof = get('#outof'),
@@ -419,6 +423,7 @@ export function playArara(root: HTMLElement, isolated = false) {
   let lostThisStep = 0;
   const unsubEvents = [
     bus.on('combo:trick', (ev) => {
+      report?.current?.trick(ev.trickName, accumulatedDistance + activePlayer().distance);
       if (ev.onBeat) message('NO RITMO +25%', 0.65, 'is-beat');
       sfx.play(ev.onBeat ? 'on_beat' : 'trick');
       platform?.haptics.trigger('light');
@@ -436,6 +441,7 @@ export function playArara(root: HTMLElement, isolated = false) {
       message(lostThisStep ? 'COMBO −' + lostThisStep : 'TROPEÇO!', 0.85, 'is-bail');
     }),
     bus.on('player:stumble', (ev) => {
+      report?.current?.stumble(ev.obstacleKind, accumulatedDistance + activePlayer().distance);
       if (!lostThisStep && zoneDirector.currentModality === 'parkour') {
         message(trial ? 'TROPEÇO!' : stumbleCue(ev.obstacleKind), 0.8, 'is-bail');
       }
@@ -568,6 +574,8 @@ export function playArara(root: HTMLElement, isolated = false) {
     const prior = screen;
     if (next === 'settings' || next === 'help') from = screen;
     screen = next;
+    if (report?.trace && prior === 'playing') recordTouch('cancel', performance.now());
+    report?.show(next, debugApi.getSnapshot);
     input.cancel(activeControls(), a.x);
     race.player.clearInput();
     skateRace.player.controls.reset(skateRace.player.x);
@@ -662,6 +670,9 @@ export function playArara(root: HTMLElement, isolated = false) {
   }
 
   function start(seed = Math.floor(Math.random() * 0x100000000)) {
+    const startTime = report ? performance.now() : 0;
+    report?.start(startTime, seed, trial ? 'm0b' : duel ? 'duel' : 'solo', quality.value,
+      canvas.clientWidth, canvas.clientHeight, steppedEnabled, reduced.checked);
     void sfx.unlock();
     void music.initialize();
     sfx.stopAll();
@@ -712,6 +723,7 @@ export function playArara(root: HTMLElement, isolated = false) {
     scene.setSteppedAnimation(steppedEnabled);
     show('playing');
     draw();
+    if (report?.current) report.current.firstDrawCpuMs = performance.now() - startTime;
   }
 
   function pause() {
@@ -835,6 +847,17 @@ export function playArara(root: HTMLElement, isolated = false) {
     };
   }
 
+  function recordTouch(
+    phase: 'down' | 'move' | 'hold' | 'up' | 'cancel', point: PointerEvent | number,
+    tap: GestureType | '' = '',
+  ) {
+    if (!report?.trace || !report.current) return;
+    const a = activePlayer();
+    report.trace.record(phase, point, report.current.number, report.current.ticks,
+      a.x, accumulatedDistance + a.distance, activeControls(), tap,
+      phase === 'down' ? canvas.clientWidth : 0, phase === 'down' ? canvas.clientHeight : 0);
+  }
+
   let pressedPrompt = '';
   const beginTouch = (e: PointerEvent) => {
     if (
@@ -849,23 +872,28 @@ export function playArara(root: HTMLElement, isolated = false) {
       )
     ) {
       pressedPrompt = e.currentTarget === qtePrompt ? oldQteLabel : '';
+      if (report?.trace) recordTouch('down', e);
       canvas.setPointerCapture(e.pointerId);
     }
   };
   canvas.onpointerdown = qtePrompt.onpointerdown = beginTouch;
-  canvas.onpointermove = (e) =>
+  canvas.onpointermove = (e) => {
     input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, activeControls());
+    if (report?.trace) recordTouch('move', e);
+  };
   canvas.onpointerup = (e) => {
     input.move(e.pointerId, e.clientX, e.clientY, e.timeStamp, activeControls());
     const qte = zoneDirector.phase === 'transition_qte' ? zoneDirector.qte : activePlayer().qte;
     const tap = !pressedPrompt ? 'tap'
       : qte.active && qte.label === pressedPrompt ? qte.promptGesture ?? 'tap' : '';
     input.up(e.pointerId, e.timeStamp, activeControls(), tap);
+    if (report?.trace) recordTouch('up', e, tap);
   };
   // Uma interrupção do sistema pode tirar a captura sem enviar pointerup.
   // Após um pointerup normal, up() já liberou o id e não cancela a manobra.
   canvas.onlostpointercapture = canvas.onpointercancel = (e) => {
     if (input.up(e.pointerId)) {
+      if (report?.trace) recordTouch('cancel', e);
       input.cancel(activeControls(), activePlayer().x);
       race.player.clearInput();
       skateRace.player.controls.reset(skateRace.player.x);
@@ -880,6 +908,7 @@ export function playArara(root: HTMLElement, isolated = false) {
   window.addEventListener(
     'keydown',
     (e) => {
+      if (e.target instanceof Element && e.target.closest('#local-report')) return;
       if (e.repeat || (e.code === 'Space' && e.target instanceof HTMLButtonElement)) return;
       if (e.code === 'Escape' || e.code === 'KeyP') {
         back();
@@ -1134,6 +1163,7 @@ export function playArara(root: HTMLElement, isolated = false) {
 
   function steps(n: number) {
     for (let i = 0; i < n && screen === 'playing'; i++) {
+      if (report?.current) report.current.ticks++;
       lostThisStep = 0;
       let ap = activePlayer();
       const wasGrinding = ap.motion === 'grind';
@@ -1165,6 +1195,14 @@ export function playArara(root: HTMLElement, isolated = false) {
         const onWall = race.player.motion === 'wall';
         const boarded = trial?.onBoard;
         race.step();
+        if (report?.current) {
+          const a = race.player;
+          if (a.distance > 53 && a.distance < 100) {
+            if (a.y < -2.13) report.current.route = 'net';
+            else if (a.motion === 'wall') report.current.route = 'mural';
+            else if (!report.current.route && a.distance >= 70 && a.x < 0.5) report.current.route = 'market';
+          }
+        }
         if (trial && !boarded && trial.onBoard) {
           music.setActiveModality('skate', true);
           sfx.play('trick');
@@ -1213,10 +1251,11 @@ export function playArara(root: HTMLElement, isolated = false) {
     const dt = (now - last) * 0.001;
     last = now;
     if (screen === 'playing' && !frozen) {
-      input.pollHold(now, activeControls());
+      if (input.pollHold(now, activeControls()) && report?.trace) recordTouch('hold', now);
       scene.sample(dt);
       steps(loop.advance(dt).steps);
       draw();
+      report?.frame(now, scene.getMetrics(false));
     }
     raf = requestAnimationFrame(animate);
   }
@@ -1224,6 +1263,7 @@ export function playArara(root: HTMLElement, isolated = false) {
   const debugApi: FlowstateDebugApi = {
     startRun: start,
     freeze: (v: boolean) => {
+      if (v !== frozen) report?.perf.cut();
       frozen = v;
     },
     stepSimulation: (n = 1) => {

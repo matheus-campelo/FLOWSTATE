@@ -109,7 +109,7 @@ export class PerfMonitor {
   }
 
   /** Preenche um `MutablePerfMetricsSnapshot` in-place (zero alocação). */
-  fillSnapshot(out: MutablePerfMetricsSnapshot): MutablePerfMetricsSnapshot {
+  fillSnapshot(out: MutablePerfMetricsSnapshot, includeHeap = true): MutablePerfMetricsSnapshot {
     if (this.dirty) {
       this.recomputeStats();
     }
@@ -119,7 +119,7 @@ export class PerfMonitor {
     out.frameMsP95 = this.cachedFrameMsP95;
     out.drawCalls = this.drawCalls;
     out.triangles = this.triangles;
-    out.heapUsedMb = readHeapUsedMb();
+    out.heapUsedMb = includeHeap ? readHeapUsedMb() : -1;
     out.currentTier = this.currentTier;
     out.coldStartMs = this.coldStartMs;
     return out;

@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · relatório local e replay dos gestos — 2026-12-31
+
+- [Sessão em aparelho e fichas dos dois grupos](docs/04-production/testes-em-aparelho.md). `?medir=1` registra o intervalo entre quadros, picos de desenho, preset, tentativas, manobras e causa. `?medir=gestos` acrescenta até 1.024 amostras de toque. Dados voláteis, gravação desligada por padrão, exportação manual na pausa ou no resultado.
+- Windows. Typecheck, lint, 230 testes em 33 arquivos, seleção de 31, build, orçamento (2.212.029 B). As 24 capturas gerais, quatro pares de apoios, layouts e M0b passaram. O replay com os JSONs dos dois modos e o caminho sem área de transferência passaram depois de incluir também a métrica de CPU até o primeiro movimento. Vite ainda sinaliza o chunk Three.js.
+- O relatório curto da primeira largada apontou um engasgo ≥100 ms no Chromium. Investigar separadamente. Toque original da issue #4, latência física, térmica, GPU e os dois grupos continuam N/D.
+
 ## M0 · pôster único no HTML offline — 2026-12-31
 
 - Capa e resultados passam a compartilhar a imagem pelo CSS. No build standalone da corrida padrão, o arquivo caiu de 3.148.088 para 2.595.161 bytes sem recompressão da arte. Medição local sobre `891dcff`, antes de incluir a instrumentação opcional.

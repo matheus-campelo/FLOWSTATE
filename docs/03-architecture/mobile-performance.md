@@ -41,3 +41,9 @@ O caminho HDR usa MSAA 4× ou 2× conforme o suporte a RGBA16F, com SMAA como al
 - **Entrega modular, base <140 MB** (alerta das lojas em 200 MB): base = engine + core + 2 biomas + FTUE; surf/snowboard e sazonais via Play Asset Delivery / Apple Background Assets ou equivalente da rota escolhida. Gate de CI: alerta >130 MB, bloqueio >160 MB.
 - **Adaptive performance em tiers** (Ultra→Minimal): downgrade imediato ao cruzar limiar térmico/frame-time p95, histerese de 30–60s para subir; ajusta render scale (1,0→0,75), distância de contorno, LOD bias, partículas e halftone. Menu/garagem a 30 fps.
 - Hardware-alvo do relatório: Android Mali-G57/G68 ou Snapdragon 6xx/7xx, 4 GB RAM; iPhone 12+. (Nosso aparelho de referência segue Galaxy A54/iPhone 12.)
+
+## Ensaio local no M0 · 31/12/2026
+
+Com `?medir=1`, [SessionPerf](../../game/src/core/session-perf.ts) mantém histogramas pré-alocados de intervalos de rAF, quantidade de quadros por preset e picos de chamadas e triângulos. Guarda o total e até 60 blocos de um minuto ativo, incluindo o último incompleto. Em pausa, retomada ou reinício a nova sequência descarta o intervalo que abrangia o menu. O relatório identifica a maior sequência ininterrupta. O controle adaptativo continua usando a janela curta de `PerfMonitor`. O histograma longo não interfere na escolha de qualidade.
+
+A [ficha de medição](../04-production/testes-em-aparelho.md) distingue os indicadores locais de tempo de GPU, RAM residente e apresentação física no telefone. O modo adicional `?medir=gestos` guarda uma janela circular de eventos em memória. Ambos ficam desligados por padrão. O painel e a coleta não pedem serviço remoto. Não há degradação específica por preset. A cópia e a serialização ocorrem no painel fora da corrida.

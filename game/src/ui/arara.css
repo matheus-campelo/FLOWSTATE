@@ -665,6 +665,54 @@
     height: 15px;
   }
 }
+
+/* Painel opcional de medição local, fora do campo de jogo. */
+#local-report {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: #d6efff;
+  font: 500 13px/1.4 system-ui, sans-serif;
+  margin: 7px 0 0;
+  border-top: 1px solid #86c8ff3b;
+}
+#local-report summary {
+  padding: 12px 0;
+  color: var(--cyan);
+  cursor: pointer;
+  font-weight: 750;
+  text-align: center;
+}
+#local-report p {
+  margin: 4px 0;
+}
+#local-report strong {
+  color: var(--gold);
+}
+#local-report div {
+  display: flex;
+  gap: 8px;
+  margin: 9px 0;
+}
+#local-report button {
+  flex: 1;
+  background: #244674;
+  border-radius: 9px;
+  min-height: 44px;
+}
+#local-report textarea {
+  width: 100%;
+  height: 82px;
+  background: #030c25;
+  color: white;
+  border: 1px solid #5697b3;
+  border-radius: 6px;
+  padding: 6px;
+  resize: none;
+  font: 16px/1.3 monospace;
+  touch-action: pan-y;
+  user-select: text;
+  -webkit-user-select: text;
+}
 @media (max-height: 660px) {
   .activity {
     gap: 7px;
