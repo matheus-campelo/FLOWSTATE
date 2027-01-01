@@ -9,11 +9,32 @@ describe('Indicações da pista', () => {
     const course = courseAt(42, 0);
     expect(parkourCue(a, course)).toContain('claraboia');
     a.distance = 16;
+    expect(parkourCue(a, course)).toContain('claraboia');
+    a.distance = 18;
     expect(parkourCue(a, course)).toBe('TOQUE!');
     a.x = 4;
     expect(parkourCue(a, course)).not.toBe('TOQUE!');
     a.motion = 'jump';
     expect(parkourCue(a, course)).not.toContain('claraboia');
+  });
+
+  it.each([14, 16, 20, 24])('aceita um toque em cada passo que pede TOQUE! a %s m/s', speed => {
+    const course = courseAt(42, 0);
+    let offers = 0;
+    for (let tick = 0; tick < Math.ceil(22 * 60 / speed); tick++) {
+      const a = new Athlete(() => {});
+      for (let i = 0; i < tick; i++) a.step(course, speed);
+      if (parkourCue(a, course) !== 'TOQUE!') continue;
+      offers++;
+      const at = a.distance;
+      let vaults = 0;
+      a.eventBus.on('player:vault', () => vaults++);
+      a.controls.gesture = 'tap';
+      for (let i = 0; i < 32; i++) a.step(course, speed);
+      expect(vaults, 'toque a ' + at + ' m').toBe(1);
+      expect(a.grazeCount).toBe(0);
+    }
+    expect(offers).toBeGreaterThanOrEqual(10);
   });
 
   it('indica as duas saídas do corrimão e da tirolesa', () => {

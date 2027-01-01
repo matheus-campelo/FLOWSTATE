@@ -40,6 +40,10 @@ import {
 import { PARKOUR_PROFILE as profile } from './parkour-profile';
 import type { M0bLine } from './m0b-line';
 
+const VAULT_REACH = 1.65;
+const VAULT_MIN = 0.2;
+const TAP_AHEAD_SEC = (Math.ceil(profile.inputBufferSec / DT) - 1) * DT;
+
 export type Motion = 'run' | 'jump' | 'slide' | 'wall' | 'vault' | 'grind' | 'zip' | 'fall';
 export type Action = 'jump' | 'slide' | '';
 export type Event =
@@ -669,12 +673,17 @@ export class Athlete {
     }
   }
 
+  /** Limite de antecipação em passos inteiros até a mão alcançar a claraboia. */
+  canBufferVault(ahead: number): boolean {
+    return ahead >= VAULT_MIN && ahead <= VAULT_REACH + this.speed * TAP_AHEAD_SEC;
+  }
+
   private tryManualSpeedVault(course: AraraCourse, s: number): boolean {
     for (let i = 0; i < course.hazards.length; i++) {
       const h = course.hazards[i]!;
       if (h.kind !== 'vault' || getBit(this.crossedBits, i)) continue;
       const dz = s - h.s;
-      if (dz >= -1.65 && dz <= -0.2 && this.x >= h.left - 0.12 && this.x <= h.right + 0.12) {
+      if (dz >= -VAULT_REACH && dz <= -VAULT_MIN && this.x >= h.left - 0.12 && this.x <= h.right + 0.12) {
         setBit(this.crossedBits, i);
         this.vault = 0.36;
         this.vaultCenterS = h.s;

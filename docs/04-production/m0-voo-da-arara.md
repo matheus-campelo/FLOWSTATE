@@ -16,6 +16,10 @@ O alto da tela separa o total de Flow e as fichas do valor pendente. A faixa ama
 
 A [indicação contextual](../../game/src/ui/parkour-cues.ts) oferece o primeiro toque na claraboia, destaca a oportunidade nos últimos 6,5 m e aponta a bifurcação. Mais adiante consulta o piso da ponte e os obstáculos na linha do atleta. Os testes cobrem o percurso de abertura e os 64 membros distintos do conjunto procedural. O M0b não mostra essas dicas textuais.
 
+### Janela da claraboia · 01/01/2027
+
+O pedido “TOQUE!” considera a velocidade e os passos inteiros disponíveis no buffer de 170 ms. Uma claraboia já atravessada deixa de oferecer a ação. Antes do ajuste, 15 de 28 passos que exibiam a indicação a 14 m/s aceitavam o toque. Após o ajuste, os [replays de cada passo](../../game/src/ui/parkour-cues.test.ts) confirmaram 15/15, 14/14, 12/12 e 12/12 a 14, 16, 20 e 24 m/s, respectivamente. O ensaio considera o toque reconhecido naquele passo, com o atleta alinhado. O tempo de reação de pessoas reais continua em aberto.
+
 ### Resultado e repetição
 
 O botão **De novo** volta direto para a mesma largada sem recarregar a cena. A comparação usa a distância inteira e o recorde existente antes da partida. Um empate é mostrado como empate. A primeira tentativa não exibe um recorde anterior fictício. A pausa não grava recorde e a tela do [M0b](m0b.md) mostra o tempo do trecho no lugar da comparação. O maior combo conta apenas os elos de uma sequência confirmada. Um tropeço não infla esse número.

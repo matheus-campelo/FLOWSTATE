@@ -28,15 +28,18 @@ ESTADO RESUMIDO
 - Parta da main atualizada. O PR #5 define o roteiro v0.5. A integração de
   b1e4f64 contém as quatro zonas experimentais. Comece pela issue #4 e
   pelos critérios de controle e diferenciação do M0 em ROADMAP.md.
-- M0 (Voo da Arara): código passa no gate por proxy (nota 7,5); gate completo
-  PENDENTE de dispositivo físico (Galaxy A54 / iPhone 12) e playtest humano.
+- M0 (Voo da Arara) aguarda aparelho, playtests, revisão independente
+  e decisão de Matheus. A nota anterior por proxy é histórica.
+- Matheus autorizou o M0b isolado após estabilizar os controles. O trecho
+  de 278 m está em ?m0b=1. Leia docs/04-production/m0b.md, m0-intencao.md
+  e testes-em-aparelho.md. A issue #4 tem replays controlados e aguarda
+  gestos reais. Não abrir M1 por causa da publicação web.
 - M1 (skate) e M2 (surf+snowboard, 4 zonas): implementados e integrados, mas
   SEM revisão independente de gate.
 - M3 (meta-game, monetização, analytics, config remota) e M4 (soft launch, ASO,
   empacotamento nativo): NÃO iniciados.
-- Verificação local de 31/12 após a consolidação (Windows, Node 22.23.5):
-  typecheck, lint, 149 testes em 25 arquivos, seleção de solvabilidade,
-  build e orçamento passaram. Ver changelog.md para resultados e aviso.
+- Consulte o changelog.md e a CI do commit publicado para as verificações
+  atuais. A medição em Chromium no Windows não substitui A54 e iPhone 12.
 
 REGRAS INEGOCIÁVEIS (resumo; texto completo em AGENTS.md)
 - Mobile first. 60 fps (p95 <= 16,7 ms), <= 150 draw calls, app <= 150 MB,

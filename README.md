@@ -4,6 +4,10 @@
 
 **Meta declarada (Matheus, 29/12/2026):** "um banger na App Store e Play Store" — traduzida em metas mensuráveis (D1 ≥38%, D7 ≥12%, CPI Android ≤US$ 0,50) e gates de matar/pivotar por métrica, sem promessa. Ver [mercado-aso.md](docs/04-production/mercado-aso.md).
 
+**[Jogar Voo da Arara no celular](https://matheus-campelo.github.io/FLOWSTATE/)** · [Testar a linha curta de parkour e skate](https://matheus-campelo.github.io/FLOWSTATE/?m0b=1)
+
+Arraste para escolher o caminho, toque junto à claraboia e deslize para cima ou para baixo para saltar ou deslizar. No computador, use A/D, F e as setas. A [linha curta](docs/04-production/m0b.md) é um experimento isolado. A [ficha de teste](docs/04-production/testes-em-aparelho.md) descreve a medição opcional.
+
 ## Retomar o trabalho
 
 Abra a raiz indicada por `git rev-parse --show-toplevel`. O jogo fica em `game/`. Use `git status -sb` para confirmar a branch e consulte o [guia de continuidade](HANDOFF.md#6-estado-do-git) antes de trocar de versão. Use branches na mesma pasta e mantenha backups e outros clones fora dela.

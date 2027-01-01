@@ -26,7 +26,11 @@ export function parkourCue(a: Athlete, course: AraraCourse): string {
     const h = course.hazards[i]!;
     const ahead = h.s - s;
     if (ahead <= 0 || ahead > 23 || a.x < h.left - 0.12 || a.x > h.right + 0.12) continue;
-    if (h.kind === 'vault') return ahead > 6.5 ? 'Toque ao chegar à claraboia' : 'TOQUE!';
+    if (a.isHazardCrossed(i)) continue;
+    if (h.kind === 'vault') {
+      if (ahead < h.depth * 0.5 - 0.1) continue;
+      return a.canBufferVault(ahead) ? 'TOQUE!' : 'Toque ao chegar à claraboia';
+    }
     if (h.kind === 'tank') return h.left > 0 ? '←  Contorne o tanque' : 'Contorne o tanque  →';
     if (h.kind === 'pipe' && ahead < 17) return '↓  Deslize sob a barra';
     if (h.kind === 'hurdle' && ahead < 16) return '↑  Pule a barreira';

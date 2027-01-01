@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · toque da claraboia e publicação jogável — 2027-01-01
+
+- Ajustado o aviso de ação ao alcance real do apoio com o buffer existente. Foram aceitos todos os 53 toques testados nos passos indicados, em quatro velocidades. Abertura, controles e M0b em aparelho continuam pendentes de validação.
+- Matheus pediu a integração na main e o link jogável pelo GitHub. O README e o handoff agora apontam para a [partida principal](https://matheus-campelo.github.io/FLOWSTATE/) e o [M0b isolado](https://matheus-campelo.github.io/FLOWSTATE/?m0b=1). Sem mudança de gate.
+- Validação local em Windows, Node 22.23.5. Typecheck, lint, 236 testes em 33 arquivos, 31 da seleção de solvabilidade, build e orçamento de 2.212.928 B passaram. O aviso do Vite para Three.js continua.
+
 ## M0 · abertura, primeira largada e retorno — 2026-12-31
 
 - A capa prepara a cena inicial, o placar inerte e a saída gráfica usada na troca automática de qualidade. O modo mudo mantém a batida lógica sem abrir o contexto de áudio. Menus estáticos param de pedir quadros após a preparação. Ajuste de tolerância numérica no limite de 16,7 ms.
