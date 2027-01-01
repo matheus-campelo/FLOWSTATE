@@ -1,6 +1,5 @@
 import { AraraInput } from '../core/arara-input';
 import {
-  DEFAULT_CONTROL_CONFIG,
   DEFAULT_MUSIC_BPM,
   FIXED_TIMESTEP_SEC,
   type DeathCauseCode,
@@ -33,6 +32,7 @@ import {
   formatQuaseRecordMessage,
   type QualitySelection,
 } from './hud-state';
+import { localStore, parkourFall, readPreferences, RunResults, savePreferences } from './run-session';
 import { view, icon } from './arara-view';
 import './arara.css';
 
@@ -193,19 +193,15 @@ export function playArara(root: HTMLElement, isolated = false) {
   let duel = !trial,
     frozen = false,
     disposed = false;
-  let steppedEnabled = DEFAULT_CONTROL_CONFIG.steppedAnimation15Fps;
+  const store = localStore();
+  const preferences = readPreferences(store);
+  const results = new RunResults(trial ? null : store);
+  let steppedEnabled = preferences.stepped;
   let platform: PlatformBridge | undefined;
   let raf = 0,
     last = performance.now(),
     until = 0,
     accumulatedDistance = 0;
-  let record = 0;
-  try {
-    record = Number(localStorage.getItem('arara.best')) || 0;
-  } catch {
-    /* armazenamento indisponível */
-  }
-
   function activePlayer() {
     switch (zoneDirector.currentModality) {
       case 'skate':
@@ -457,6 +453,7 @@ export function playArara(root: HTMLElement, isolated = false) {
     }),
     bus.on('combo:cash_in', (ev) => {
       if (ev.bankedFlow > 0) {
+        results.bank(ev.chainCount, ev.bankedFlow);
         message(`CASH-IN! +${ev.bankedFlow} FLOW`, 1.15, 'is-cashin');
         sfx.play('rank_up');
         platform?.haptics.trigger('success');
@@ -499,6 +496,8 @@ export function playArara(root: HTMLElement, isolated = false) {
       scene.prewarmZone(ev.toModality, race.seed);
     }),
     bus.on('transition:complete', (ev) => {
+      sfx.stopLoop('grind_loop');
+      sfx.stopLoop('wall_run_loop');
       const prevPlayer =
         ev.fromModality === 'skate'
           ? skateRace.player
@@ -608,6 +607,7 @@ export function playArara(root: HTMLElement, isolated = false) {
 
   function show(next: Screen) {
     const a = activePlayer();
+    const prior = screen;
     if (next === 'settings' || next === 'help') from = screen;
     screen = next;
     input.cancel(activeControls(), a.x);
@@ -620,6 +620,7 @@ export function playArara(root: HTMLElement, isolated = false) {
       over = next === 'gameover';
     get('.cover').hidden = next !== 'title';
     hud.hidden = !playing;
+    canvas.inert = !playing;
     get('.shade').hidden = playing || next === 'title';
     get('#prefs').hidden = next !== 'settings';
     get('#instructions').hidden = next !== 'help';
@@ -635,80 +636,70 @@ export function playArara(root: HTMLElement, isolated = false) {
         : next === 'settings'
           ? 'AJUSTES'
           : 'COMO JOGAR';
-    get('#restart').textContent = race.duel ? 'REVANCHE' : 'CORRER DE NOVO';
+    const sheet = get('.sheet');
+    sheet.dataset.screen = next;
+    sheet.scrollTop = 0;
+    get('.sheet-links').hidden = !over && !paused;
+    get('#restart span').textContent = paused ? 'REINICIAR' : 'DE NOVO';
     get('#rules').textContent = duel
-      ? 'Chegue antes da rival no arco de 360 m. Depois, atravesse as 4 zonas (Parkour → Skate → Surf → Snowboard) para bater seu recorde!'
-      : 'Corra sem rival pelas 4 zonas (Parkour → Skate → Surf → Snowboard) e encadeie manobras para bater seu recorde.';
+      ? 'Passe pelo arco de 360 m antes da rival. A corrida continua depois do duelo.'
+      : 'Corra sem rival e explore os telhados para superar seu recorde.';
 
-    if (trial && (paused || over)) {
-      get('h2').textContent = paused ? 'PAUSA' : trial.finished ? 'CHEGADA' : 'FIM DE CORRIDA';
-      get('#restart').textContent = 'DE NOVO';
-      get('#quase').hidden = get('#death-tip').hidden = true;
-      get('#summary').textContent = seconds(trial.elapsed);
-      get('#numbers').innerHTML =
-        '<b>' + Math.min(LINE_END, Math.floor(a.distance)) + ' m</b>' +
-        '<b>' + a.flow + ' Flow</b><b>' + a.coins + ' ★</b>' +
-        (trial.grindMeters ? '<b>Grind ' + Math.floor(trial.grindMeters) + ' m</b>' : '');
-    } else if (paused || over) {
-      const prevRecord = record;
-      const totalDist = accumulatedDistance + a.distance;
-      const distInt = Math.floor(totalDist);
-      const quaseMsg = formatQuaseRecordMessage(distInt, prevRecord);
-      record = Math.max(record, distInt);
-      try {
-        localStorage.setItem('arara.best', String(record));
-      } catch {
-        /* somente na sessão */
+    if (paused || over) {
+      const meters = Math.floor(accumulatedDistance + a.distance);
+      const previous = results.previousBest;
+      const reached = trial?.finished;
+      if (reached) get('h2').textContent = 'CHEGADA';
+      get('#run-distance').textContent = (trial ? Math.min(meters, LINE_END) : meters) + ' m';
+      get('#comparison-label').textContent = trial ? 'Tempo' : paused ? 'Recorde' : 'Recorde anterior';
+      get('#comparison').textContent = trial ? seconds(trial.elapsed) : previous ? previous + ' m' : '—';
+      get('#run-flow').textContent = String(Math.floor(a.combo.flowScore));
+      get('#run-combo').textContent = results.bestLinks
+        ? results.bestLinks + (results.bestLinks === 1 ? ' elo' : ' elos')
+        : '—';
+      const grind = trial?.grindMeters ?? 0;
+      get('#extra-label').textContent = grind > 0 ? 'Grind' : 'Fichas';
+      get('#run-extra').textContent = grind > 0
+        ? grind.toFixed(1).replace('.', ',') + ' m'
+        : String(a.coins);
+
+      const comparison = over && !trial ? formatQuaseRecordMessage(meters, previous) : '';
+      get('#quase').hidden = !comparison;
+      get('#quase span').textContent = comparison;
+      get('#quase').dataset.better = meters > previous ? 'yes' : 'no';
+      const official = !trial && race.result;
+      get('#duel-result').hidden = !official;
+      if (official) {
+        get('#duel-result').textContent =
+          race.result + ' · ' + seconds(race.player.finish) +
+          (race.duel ? ' · Diferença de ' + seconds(Math.abs(race.margin)) : '');
       }
-
-      const quaseEl = get('#quase');
-      quaseEl.hidden = !quaseMsg;
-      quaseEl.textContent = quaseMsg;
-
-      const deathSummary = a.deathCause ? formatDeathSummary(a.deathCause) : null;
-      const resultText = race.result
-        ? race.result +
-          ' · ' +
-          seconds(race.player.finish) +
-          (race.duel ? ' · ' + seconds(Math.abs(race.margin)) + ' de diferença' : '')
-        : '';
-      get('#summary').textContent = [deathSummary?.reasonPtBr ?? a.cause, resultText]
-        .filter(Boolean)
-        .join(' • ');
-
-      const tipEl = get('#death-tip');
-      if (deathSummary) {
-        tipEl.hidden = false;
-        tipEl.textContent = 'Dica: ' + deathSummary.tipPtBr;
-      } else {
-        tipEl.hidden = true;
-        tipEl.textContent = '';
+      get('#outcome').hidden = !over || !!reached;
+      if (over && !reached) {
+        const detail = a.deathCause && zoneDirector.currentModality === 'parkour'
+          ? parkourFall(a.deathCause)
+          : formatDeathSummary(a.deathCause);
+        get('#summary').textContent = detail.reasonPtBr;
+        get('#death-tip').textContent = detail.tipPtBr;
       }
-
-      get('#numbers').innerHTML =
-        '<b>' +
-        distInt +
-        ' m</b><b>' +
-        a.flow +
-        ' Flow</b><b>' +
-        a.coins +
-        ' ★</b><b>Recorde ' +
-        record +
-        ' m</b>';
     }
     if (playing) {
       if (zoneDirector.currentModality === 'parkour' && race.player.motion === 'wall') {
         sfx.play('wall_run_loop');
       }
+      if (a.motion === 'grind') sfx.play('grind_loop');
       music.setPaused(false);
       loop.reset();
       last = performance.now();
       canvas.focus({ preventScroll: true });
-    } else if (!over) {
-      sfx.stopAll();
-      music.setPaused(true);
     } else {
+      if (!over) sfx.stopAll();
       music.setPaused(true);
+      if (next !== prior) {
+        const focus = paused ? '#resume' : over ? '#restart'
+          : next === 'title' ? '#start' : '#close';
+        get(focus).focus({ preventScroll: true });
+      }
     }
   }
 
@@ -717,6 +708,7 @@ export function playArara(root: HTMLElement, isolated = false) {
     void music.initialize();
     sfx.stopAll();
     sfx.play('ui_tap');
+    results.start();
     race.reset(seed, duel);
     skateRace.reset(seed);
     surfRace.reset(seed);
@@ -770,26 +762,22 @@ export function playArara(root: HTMLElement, isolated = false) {
     else if (screen === 'settings' || screen === 'help') show(from);
     else pause();
   }
-  function sound() {
+  function sound(unlock = true) {
     sfx.setMuted(!audio.checked);
     music.setMuted(!audio.checked);
     get('#sound').innerHTML = icon(audio.checked ? 'sound' : 'mute');
     get('#sound').setAttribute('aria-pressed', String(audio.checked));
-    if (audio.checked) {
+    if (unlock && audio.checked) {
       void sfx.unlock();
       void music.initialize();
       sfx.play('ui_tap');
     }
   }
 
-  reduced.checked =
-    scene.reduced =
-    race.player.reducedMotion =
-    skateRace.player.reducedMotion =
-    surfRace.player.reducedMotion =
-    snowboardRace.player.reducedMotion =
-      matchMedia('(prefers-reduced-motion: reduce)').matches;
-  reduced.onchange = () => {
+  const systemMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const applyMotion = () => {
+    reduced.checked = preferences.reduced ?? systemMotion.matches;
+    root.classList.toggle('reduced', reduced.checked);
     scene.reduced =
       race.player.reducedMotion =
       skateRace.player.reducedMotion =
@@ -797,8 +785,7 @@ export function playArara(root: HTMLElement, isolated = false) {
       snowboardRace.player.reducedMotion =
         reduced.checked;
   };
-  stepped.checked = steppedEnabled;
-  stepped.onchange = () => {
+  const applySteps = () => {
     steppedEnabled = stepped.checked;
     race.player.steppedAnimEnabled = steppedEnabled;
     skateRace.player.steppedAnimEnabled = steppedEnabled;
@@ -806,15 +793,48 @@ export function playArara(root: HTMLElement, isolated = false) {
     snowboardRace.player.steppedAnimEnabled = steppedEnabled;
     scene.setSteppedAnimation(steppedEnabled);
   };
-  audio.onchange = sound;
-  buzz.onchange = () => platform?.haptics.setEnabled(buzz.checked);
-  quality.onchange = () => {
+  const applyQuality = () => {
     if (quality.value === 'auto') scene.quality.setAutoEnabled(true);
     else scene.quality.setManualTier(quality.value as PerformanceTier);
   };
+  const changeSound = () => {
+    preferences.audio = audio.checked;
+    sound();
+    savePreferences(store, preferences);
+  };
+  audio.checked = preferences.audio;
+  buzz.checked = preferences.buzz;
+  stepped.checked = preferences.stepped;
+  quality.value = preferences.quality;
+  applyMotion();
+  applySteps();
+  applyQuality();
+  sound(false);
+  reduced.onchange = () => {
+    preferences.reduced = reduced.checked;
+    applyMotion();
+    savePreferences(store, preferences);
+  };
+  stepped.onchange = () => {
+    preferences.stepped = stepped.checked;
+    applySteps();
+    savePreferences(store, preferences);
+  };
+  audio.onchange = changeSound;
+  buzz.onchange = () => {
+    preferences.buzz = buzz.checked;
+    platform?.haptics.setEnabled(buzz.checked);
+    savePreferences(store, preferences);
+  };
+  quality.onchange = () => {
+    preferences.quality = quality.value as QualitySelection;
+    applyQuality();
+    savePreferences(store, preferences);
+    draw();
+  };
   get('#sound').onclick = () => {
     audio.checked = !audio.checked;
-    sound();
+    changeSound();
   };
   get('#pause').onclick = pause;
   get('#resume').onclick = get('#close').onclick = back;
@@ -889,10 +909,11 @@ export function playArara(root: HTMLElement, isolated = false) {
 
   const handlers = new AbortController();
   const opts = { signal: handlers.signal };
+  systemMotion.addEventListener('change', applyMotion, opts);
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.repeat) return;
+      if (e.repeat || (e.code === 'Space' && e.target instanceof HTMLButtonElement)) return;
       if (e.code === 'Escape' || e.code === 'KeyP') {
         back();
         return;
@@ -903,7 +924,7 @@ export function playArara(root: HTMLElement, isolated = false) {
         !(e.target instanceof HTMLButtonElement)
       ) {
         e.preventDefault();
-        start();
+        start(screen === 'gameover' ? race.seed : undefined);
         return;
       }
       if (
@@ -1136,6 +1157,7 @@ export function playArara(root: HTMLElement, isolated = false) {
   function steps(n: number) {
     for (let i = 0; i < n && screen === 'playing'; i++) {
       let ap = activePlayer();
+      const wasGrinding = ap.motion === 'grind';
       const ctrl = activeControls();
       music.setComboIntensity(clamp(ap.combo.chainCount / 8, 0, 1));
       music.update(FIXED_TIMESTEP_SEC);
@@ -1162,7 +1184,6 @@ export function playArara(root: HTMLElement, isolated = false) {
         snowboardRace.step();
       } else {
         const onWall = race.player.motion === 'wall';
-        const onRail = race.player.motion === 'grind';
         const boarded = trial?.onBoard;
         race.step();
         if (trial && !boarded && trial.onBoard) {
@@ -1170,10 +1191,7 @@ export function playArara(root: HTMLElement, isolated = false) {
           sfx.play('trick');
           message('SKATE!', 0.46, 'is-qte');
         }
-        if (trial && onRail !== (race.player.motion === 'grind')) {
-          if (onRail) sfx.stopLoop('grind_loop');
-          else sfx.play('grind_loop');
-        }
+        if (!wasGrinding && race.player.motion === 'grind') sfx.play('grind_loop');
         if (trial?.finished) {
           sfx.stopAll();
           sfx.play('district_portal');
@@ -1184,6 +1202,7 @@ export function playArara(root: HTMLElement, isolated = false) {
       }
 
       ap = activePlayer();
+      if (wasGrinding && ap.motion !== 'grind') sfx.stopLoop('grind_loop');
       if (
         zoneDirector.currentModality === 'snowboard' &&
         ap.lastMove === 'Edge Carve' &&
@@ -1194,6 +1213,7 @@ export function playArara(root: HTMLElement, isolated = false) {
       oldLastMove = ap.lastMove;
 
       if (ap.cause) {
+        if (!trial) results.finish(accumulatedDistance + ap.distance);
         show('gameover');
         break;
       }
@@ -1379,6 +1399,10 @@ export function playArara(root: HTMLElement, isolated = false) {
         flowScore: snap.flowScore,
         pendingFlow: snap.pendingFlow,
         lastCashInFlow: snap.lastCashInFlow,
+        bestBankedLinks: results.bestLinks,
+        bestComboFlow: results.bestComboFlow,
+        previousBest: results.previousBest,
+        personalBest: results.best,
         lastTrickName: snap.lastTrickName,
         styleRank: snap.styleRank,
         comboCount: snap.comboCount,

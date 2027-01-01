@@ -1,5 +1,11 @@
 ﻿# Changelog — FLOWSTATE
 
+## M0 · resultado, revanche e preferências — 2026-12-31
+
+- A pausa gravava recordes e o empate dizia que faltava 1 m. [Resultado e repetição](docs/04-production/m0-voo-da-arara.md) agora comparam a tentativa completa e o recorde anterior. O melhor combo só conta elos confirmados. A queda orienta pelo obstáculo da pista contínua, o duelo informa a diferença e a chegada do M0b mostra tempo e extensão do grind quando houver.
+- O novo painel usa a ilustração da capa, tem versão horizontal, retoma o som do corrimão depois da pausa e conserva ajustes com fallback em memória. O teste de toques e recarga encontrou proximidade nos controles de modo e no botão de fechar. Aumentei o espaço e conferi as capturas de 320 × 568, 390 × 844, 568 × 320 e 844 × 390.
+- Windows, Node 22.23.5. Typecheck, lint, 202 testes em 30 arquivos, seleção de 31, build e orçamento de 2.198.151 B passaram. Aviso de tamanho em vendor-three. Chromium com `--native-gl --layouts` passou em oito tamanhos, com movimento no primeiro passo após a revanche. O M0b passou nas três linhas. Latência física segue N/D.
+
 ## M0b · passagem jogável em trecho isolado — 2026-12-31
 
 - Matheus autorizou experimentar a ligação entre parkour e skate após estabilizar os controles. A [pista de 278 m](docs/04-production/m0b.md) preserva corpo, combo e impulso. A marca do pouso e o brilho do único trilho indicam a próxima oportunidade. Há saída manual, passagem baixa, recuperação e repetição sem gravar recordes. M1 e M2 seguem congelados.

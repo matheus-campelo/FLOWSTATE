@@ -20,6 +20,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { checkLayouts } from './layout-qa.mjs';
 import { checkTrial } from './m0b-qa.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -726,6 +727,19 @@ async function main() {
       throw new Error(
         'Timed out waiting for <canvas> and window.__FLOWSTATE_DEBUG__.',
       );
+    }
+
+    if (process.argv.includes('--layouts')) {
+      await checkLayouts({
+        cdp, dir: path.join(ARTIFACTS_DIR, 'layouts'),
+        settle: () => waitForRafFrames(cdp, 2),
+        ready: () => waitForAppReady(cdp),
+        capture: async file => writePngFromBase64(file, await capturePngBase64(cdp)),
+      });
+      const errors = [...consoleErrors, ...exceptions, ...logErrors];
+      if (errors.length) throw new Error(errors.join('\n'));
+      console.log('Layouts PASS');
+      return;
     }
 
     if (trial) {

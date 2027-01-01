@@ -2,13 +2,21 @@
 
 [Abrir a apresentação com o mapa e as três cenas (PDF)](referencias/FLOWSTATE-Voo-da-Arara.pdf) · [Consultar a proposta técnica](../03-architecture/adr/0002-parkour-rotas-e-disputa.md) · [Barra de qualidade](barra-de-qualidade.md)
 
-## Fechamento técnico M0 (base unificada — 31/12/2026)
+## Base unificada do M0 em validação · 31/12/2026
 
 O fork legado de três faixas (`?classic=1` / `WorldRenderer` / `GameApp`) foi aposentado; a entrada única (`game/src/main.ts` → `playArara`) roda sobre o motor contínuo unificado (**`AraraCourse` + `AraraRace` + `AraraScene` + `RacePipeline`**), convergindo com os contratos agnósticos de engine (`ComboChain`, `KineticQte`, `FloatingOrigin`, `EventBus`, `DeathCause` PT-BR e bitsets `Uint32Array(4)` de 128 bits).
 
 - **Correções de hitbox e agência:** todas as 7 falhas de colisão foram calibradas para *player-favorable* (`hurdle` recuado `-0,14/-0,12 m`, `tank` circular real com anel externo *soft stumble*, `vault` por toque ou salto em `dz ∈ [-1,65; -0,20] m`, `pipe` com postes laterais sólidos e vão inferior `1,25 m`, `bounce_awning` elástico, entrada contínua no mural `[58, 76]` e saída `[75, 84]` com estêncil alvo, zero sobreposição lateral e deflexão suave); rampas `178,7 m` e `280,8 m` agora exigem salto manual; detector `AraraInput` sem wipe de 105 ms.
-- **Playground cinético, QTE não-letal & HUD HQ:** cadeia aberta de combos (`Speed Vault`, `Wall-Run`, `Wall-Kick`, `Giro 360°`, `Toldo Elástico`, `Corrimão`, `Tirolesa`, `Dive Slide`, `ON BEAT +25%`, multiplicador `D → S+` `1×–8×`) com *cash-in* no pouso limpo e quebra apenas de `pendingFlow` no tropeço; QTEs cinéticos não-letais (`train_pass`, `mural_exit`, `abyss_leap`, `shortcut_overtake`) com `timeScale` aplicado em `Athlete.step()` e arco regressivo no HUD; pôster com `"Quase"` PB, `DeathCause` PT-BR, toggle `steppedAnimation15Fps`, retry em `< 1 s` com invariância de memória (`110` geometrias / `17` texturas) e paridade completa de `window.__FLOWSTATE_DEBUG__`.
+- **Playground cinético, QTE não-letal & HUD HQ:** cadeia aberta de combos (`Speed Vault`, `Wall-Run`, `Wall-Kick`, `Giro 360°`, `Toldo Elástico`, `Corrimão`, `Tirolesa`, `Dive Slide`, `ON BEAT +25%`, multiplicador `D → S+` `1×–8×`) com *cash-in* no pouso limpo e quebra apenas de `pendingFlow` no tropeço; QTEs cinéticos não-letais (`train_pass`, `mural_exit`, `abyss_leap`, `shortcut_overtake`) com `timeScale` aplicado em `Athlete.step()` e arco regressivo no HUD; resumo com recorde anterior, dica pela causa da queda e opção de animação em quadros. A meta de repetir em menos de 1 s depende de medição em aparelho.
 - **Cenário vivo, abismo & VFX zero-GC:** abismo central aberto (`ABYSS_LEFT = 0,5`, `ABYSS_RIGHT = 2,2`) revelando viaduto e trem abaixo, densidade interativa `≤ 25 m`, `64` pistas procedurais pós-volta 0, rival persistente > `378 m`, revoada de araras (`1 DC`), bondinho (`1 DC`), varais (`1 DC`), speed-lines (`1 DC`), rastro de tinta (`1 DC`), toldos elásticos (`1 DC`), coletáveis instanciados (`2 DC`), e correção da alça/cintura no `AraraAthlete` (`<= 8.000` tris).
+
+### Resultado e repetição
+
+O botão **De novo** volta direto para a mesma largada sem recarregar a cena. A comparação usa a distância inteira e o recorde existente antes da partida. Um empate é mostrado como empate. A primeira tentativa não exibe um recorde anterior fictício. A pausa não grava recorde e a tela do [M0b](m0b.md) mostra o tempo do trecho no lugar da comparação. O maior combo conta apenas os elos de uma sequência confirmada. Um tropeço não infla esse número.
+
+O [estado local](../../game/src/ui/run-session.ts) conserva o recorde em `arara.best` e os ajustes de qualidade, som, vibração, animação e redução de movimento em `arara.settings.v1`. Se o navegador bloquear a gravação, a sessão continua em memória. A redução de movimento segue o sistema até a primeira escolha manual. O HUD e os painéis usam o desenho da capa e vetores do projeto.
+
+Para verificar, gerar o build e rodar `node game/scripts/visual-qa.mjs --native-gl --layouts` na raiz. O [roteiro](../../game/scripts/layout-qa.mjs) faz toques pelo Chromium, recarrega os ajustes e confere a pausa, a morte por queda, o recorde, o empate e o reinício. Usa oito tamanhos de 320 × 568 a 1280 × 720, incluindo tablet e paisagem. O passo fixo confirma movimento após o reinício, sem transformar o tempo do computador em medida de latência móvel.
 
 ### Ligações e contatos verificados em 31/12/2026
 

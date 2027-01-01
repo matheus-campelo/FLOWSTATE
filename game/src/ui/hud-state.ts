@@ -204,7 +204,8 @@ export function formatQuaseRecordMessage(
     return best > 0 ? `NOVO RECORDE! (+${dist - best} m)` : 'NOVO RECORDE!';
   }
   if (best > 0) {
-    const gap = Math.max(1, best - dist);
+    if (dist === best) return 'Você igualou seu recorde!';
+    const gap = best - dist;
     return `A ${gap} m do seu recorde!`;
   }
   return '';

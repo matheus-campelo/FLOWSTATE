@@ -10,6 +10,9 @@ const paths = {
   race: '<path d="m4 4 7 8-7 8m9-16 7 8-7 8" stroke-width="4" stroke-linecap="butt"/>',
   duel: '<circle cx="9" cy="7" r="3.5"/><path d="M2 20v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2M16 4a3.5 3.5 0 0 1 0 7M18 14q4 1 4 6"/>',
   solo: '<circle cx="12" cy="7" r="4"/><path d="M5 20q0-6 7-6t7 6"/>',
+  restart: '<path d="M3 4v7h7M4 10a8.5 8.5 0 1 1 1 7"/>',
+  medal: '<path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H3c0 5 2 7 6 7m8-7h4c0 5-2 7-6 7m-3 1v6m-5 1h10"/>',
+  bolt: '<path d="M14 2 5 14h6l-1 8 9-13h-6z" fill="currentColor" stroke-width="1.2"/>',
   close: '<path d="M5 5l14 14M5 19 19 5"/>',
 };
 export const icon = (key: keyof typeof paths) =>
@@ -74,39 +77,57 @@ export const view = `
     <div id="speed"></div>
   </div>
   <div class="shade" hidden>
-    <section class="sheet">
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="panel-title">
       <button id="close" class="circle" aria-label="Voltar">${icon('close')}</button>
-      <div class="kicker"><i></i> VOO DA ARARA</div>
-      <h2></h2>
+      <div class="panel-head">
+        <div class="kicker"><i></i> VOO DA ARARA</div>
+        <h2 id="panel-title"></h2>
+      </div>
       <div class="panel" id="instructions">
         <p id="rules"></p>
-        <div><b>← →</b> Arraste para os lados (carving contínuo)</div>
-        <div><b>↑</b> Salte, faça Speed Vault ou Wall-Kick</div>
-        <div><b>↓</b> Deslize ou desça rápido no ar</div>
-        <div><b>Skate</b> Segure p/ carregar Ollie · Flicks no ar = Kickflip/Heelflip/Shuvit · ↓ pouso = Manual · Toque = Revert</div>
-        <div><b>Surf</b> Carve na parede da onda · Toque = Cutback · ↑ na crista = Wave Aerial · Segure no tubo = Tube Ride</div>
-        <div><b>Snowboard</b> Edge carve · ↓ = Tuck · ↑ no ar = Backflip · ← → = 360° · Segure = Grab</div>
-        <div><b>QTE</b> Complete o gesto no arco para bônus Flow</div>
-        <p>Encadeie manobras para multiplicar o Flow e aterrisse limpo para fazer Cash-In! Na parede do mural, salte no bico da arara.</p>
-        <small>Teclado · Setas ou WASD · Espaço salta · Shift segura · F toque · P pausa</small>
+        <div><b>← →</b> Arraste para escolher sua linha.</div>
+        <div><b>↑</b> Pule na borda ou salte do mural.</div>
+        <div><b>↓</b> Passe por baixo ou role ao aterrissar.</div>
+        <div><b>Toque</b> Apoie a mão na claraboia para ganhar impulso.</div>
+        <p>Encadeie manobras no ar. Um pouso limpo multiplica os pontos e soma tudo ao Flow. Se tropeçar, você perde só a sequência em aberto.</p>
+        <details>
+          <summary>Outros trechos</summary>
+          <p><b>Skate</b> · Segure para carregar o ollie. Deslize no ar para girar e para baixo no pouso para fazer um manual.</p>
+          <p><b>Surf</b> · Toque para fazer um cutback. Salte na crista ou segure dentro do tubo.</p>
+          <p><b>Snowboard</b> · Deslize para baixo para acelerar. No ar, segure para agarrar a prancha ou deslize para o lado para girar.</p>
+        </details>
+        <small>Teclado · Setas ou WASD · Espaço salta · Shift segura · F toca · P pausa</small>
       </div>
       <div class="panel" id="prefs">
         <label>Qualidade<select id="quality"><option value="auto">Automática</option><option value="ultra">Ultra</option><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option><option value="minimal">Mínima</option></select></label>
-        <label>Animação 15 fps (Hi-Fi)<input type="checkbox" id="stepped" checked></label>
+        <label>Animação em quadros<input type="checkbox" id="stepped" checked></label>
         <label>Som<input type="checkbox" id="audio" checked></label>
         <label>Vibração<input type="checkbox" id="buzz" checked></label>
         <label>Reduzir movimento<input type="checkbox" id="reduced"></label>
       </div>
-      <div class="panel" id="results">
-        <div id="quase" class="quase" hidden></div>
-        <p id="summary"></p>
-        <p id="death-tip" class="death-tip" hidden></p>
-        <div id="numbers"></div>
+      <div id="results">
+        <div id="numbers">
+          <div><span>Distância</span><strong id="run-distance"></strong></div>
+          <div><span id="comparison-label"></span><strong id="comparison"></strong></div>
+        </div>
+        <div id="quase" hidden>${icon('medal')}<span></span></div>
+        <div class="tallies">
+          <div><span>Flow</span><strong id="run-flow"></strong></div>
+          <div><span>Melhor combo</span><strong id="run-combo"></strong></div>
+          <div><span id="extra-label"></span><strong id="run-extra"></strong></div>
+        </div>
+        <p id="duel-result" hidden></p>
+        <div id="outcome" hidden>
+          <strong id="summary"></strong>
+          <p id="death-tip"></p>
+        </div>
       </div>
       <button class="go" id="resume">CONTINUAR</button>
-      <button class="go" id="restart">REVANCHE</button>
-      <button id="options">Configurações</button>
-      <button id="home">Voltar ao início</button>
+      <button class="go" id="restart"><span>DE NOVO</span> ${icon('restart')}</button>
+      <div class="sheet-links">
+        <button id="options">${icon('settings')} Ajustes</button>
+        <button id="home">Voltar ao início</button>
+      </div>
     </section>
   </div>
 `;
